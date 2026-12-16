@@ -666,6 +666,23 @@ function createShaderProgram(gl, vertex, fragment) {
   const clampFluid=(n,limit)=>Math.max(-limit,Math.min(limit,n));
   // The opening and the text reveal share a clock. A skipped opening goes
   // straight to the interactive pose without queuing a late boot sequence.
+  // Lock, close, reopen, left/right stagger, facets, spin.
+  const cues=[
+    [1.30,2.14,2.42,.17,6,1],[1.60,2.27,2.50,0,9,.48],
+    [1.12,2.04,2.39,-.18,4,-.78],[.91,1.82,2.23,.23,2,1.5],
+    [1.69,2.34,2.57,0,8,-.32],[1.21,2.08,2.45,-.24,5,1.8],
+    [1.48,2.16,2.36,.12,7,-2.3],[1.06,1.94,2.40,0,4,.65],
+    [.86,2.12,2.32,-.21,10,-1.35],[1.36,1.91,2.53,.19,3,.88],
+    [1.03,2.19,2.43,0,6,-1.12]
+  ];
+  function scoreTime(t){
+    if(t<=.29||t>=3.29)return t;
+    const [a,b,c]=cues[openingID];
+    if(t<a)return .29+1.05*(t-.29)/(a-.29);
+    if(t<b)return 1.34+.87*(t-a)/(b-a);
+    if(t<c)return 2.21+.17*(t-b)/(c-b);
+    return 2.38+.91*(t-c)/(3.29-c);
+  }
   let eyeTime=4;
   let bootStart=-Infinity, bootAge=4, bootEyes=1, thermal=0, ventAt=-Infinity;
   const tankState=new Float32Array(32), lampMemory=new Float32Array(36);
@@ -753,7 +770,7 @@ function createShaderProgram(gl, vertex, fragment) {
     bootEyes=ramp(bootAge,.045,.29);
     shellReveal=ramp(bootAge,.41,1.87);
     if(hero && bootAge>=3) dockInstantly();
-    else flyHome(bootAge);
+    else { eyeTime=scoreTime(eyeTime); flyHome(bootAge); }
     if(reduce.matches){thermal=0;return;}
     const exertion=dj ? .44+.46*(dj.energy??.65)+.35*(dj.burst||0) : 0;
     thermal+=(exertion-thermal)*(1-Math.exp(-dt/(dj?8400:3600)));
@@ -802,12 +819,33 @@ function createShaderProgram(gl, vertex, fragment) {
     if(eyeTime<3.29){
       const e=eyeTime;
       const turn=beat(e,.48,1.13,1.29,1.98)-.77*beat(e,1.42,1.95,2.11,2.87);
-      faceState.tilt[0]+=.18*turn;
-      faceState.tilt[2]-=.047*turn;
-      faceState.tilt[1]+=.095*beat(e,1.99,2.34,2.44,3.04);
-      faceState.gaze[0]=.46*(beat(e,.38,.86,1.19,1.88)-beat(e,1.35,1.69,2.1,2.76));
+      const s=beat(e,.36,1.14,1.35,2.16), lock=beat(e,2.35,2.68,2.74,3.28);
+      const arc=beat(e,.31,.84,1.75,2.2), theta=(e-.4)*3.68;
+      const pulse=beat(e,.45,.76,.8,1.06)+beat(e,1.1,1.37,1.43,1.94);
+      let x=turn,y=0,z=-.26*turn;
+      switch(openingID){
+        case 0: y=.45*Math.sin(theta)*arc;break;
+        case 1: x=0;y=1.18*s-.55*lock;z=0;break;
+        case 2: x=-turn;y=.8*arc*Math.cos(theta);z=.83*turn;break;
+        case 3: x=beat(e,.39,.66,1.2,1.48)-beat(e,1.28,1.51,1.86,2.14);z=.52*x;y=-lock;break;
+        case 4: x=.22*s;y=-1.23*s;z=-.55*s;break;
+        case 5: x=-.85*turn;y=.6*pulse;z=1.23*turn;break;
+        case 6: x=arc*Math.cos(theta);y=arc*Math.sin(theta);z=1.25*y;break;
+        case 7: x=0;y=.76*pulse;z=beat(e,.5,.91,1.1,1.47)-beat(e,1.22,1.57,1.79,2.08);break;
+        case 8: x=beat(e,.52,.72,.83,1.04)-beat(e,1.08,1.29,1.62,1.86);z=-x;y=-pulse;break;
+        case 9: x=-s+.55*lock;y=.85*arc*Math.sin(theta*.65);z=.54*s;break;
+        case 10: x=.33*turn;y=-pulse+lock;z=.35*turn;break;
+      }
+      faceState.tilt[0]+=.18*x;
+      faceState.tilt[2]+=.14*z;
+      faceState.tilt[1]+=.125*y+.095*beat(e,1.99,2.34,2.44,3.04);
+      faceState.gaze[0]=.48*x;
+      faceState.gaze[1]=-.35*y;
+      const stagger=cues[openingID][3];
       for(let j=0;j<2;j++){
-        faceState.lids[j]=ramp(e,.055+.19*j,.38+.19*j)*(1-beat(e,2.05,2.21,2.38,2.62));
+        const delay=Math.max(0,(j?1:-1)*stagger);
+        const lag=(openingID===3||openingID===5||openingID===9)?delay*.52:0;
+        faceState.lids[j]=ramp(e,.055+delay,.38+delay)*(1-beat(e,2.05-lag,2.21-lag,2.38+lag,2.62+lag));
       }
     }
     faceState.charge*=release;
@@ -2903,6 +2941,7 @@ function createShaderProgram(gl, vertex, fragment) {
     uniform vec2 gaze;
     uniform vec2 lids, residual;
     uniform vec3 lensMotor;
+    uniform vec2 facetDrive;
     uniform vec4 expressionLED;
     uniform vec4 eyeFx;
     uniform float sleepShade;
@@ -3112,9 +3151,9 @@ function createShaderProgram(gl, vertex, fragment) {
         float lineWidth = max(.78*pixel,mix(.0032,.0012,pullIn));
         vec2 spindle = slot/max(halfSize,vec2(.001));
         float azimuth = atan(spindle.y,spindle.x+.00001);
-        float phaseA = azimuth-1.21*pullIn;
-        float phaseB = azimuth+.87*pullIn;
-        float facets = smoothstep(-.28,.44,cos(6.*phaseA));
+        float phaseA = azimuth-1.21*facetDrive.y;
+        float phaseB = azimuth+.87*facetDrive.y;
+        float facets = smoothstep(-.28,.44,cos(facetDrive.x*phaseA));
         float caustic = pow(abs(cos(phaseB-.52)),12.);
         float outerArc = bell(lens-splitGap,lineWidth)*facets;
         float innerArc = bell(lens+splitGap*.68,lineWidth)*caustic;
@@ -4038,7 +4077,7 @@ function createShaderProgram(gl, vertex, fragment) {
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
     const locations = {};
-    for (const key of ['rotation','offset','gaze','lids','residual','lensMotor','charge','focus','scan','power','pigment','layer','wear','glint','shadow','hinge','visor','hud','vfx','mechanics','studio','optics','storm','eclipse','eyeFx']) {
+    for (const key of ['rotation','offset','gaze','lids','residual','lensMotor','facetDrive','charge','focus','scan','power','pigment','layer','wear','glint','shadow','hinge','visor','hud','vfx','mechanics','studio','optics','storm','eclipse','eyeFx']) {
       locations[key] = gl.getUniformLocation(program,key);
     }
     locations.palms = gl.getUniformLocation(program,'palms[0]');
@@ -4345,6 +4384,8 @@ function createShaderProgram(gl, vertex, fragment) {
         : ramp(Math.max(faceState.focus,faceState.fx[0]),.14,.88);
       const lockLens = introLens ? (eyeTime<2.2 ? ramp(eyeTime,.62,1.34) : ramp(eyeTime,2.36,2.73)) : driveLens;
       const snapLens = introLens ? beat(eyeTime,1.22,1.34,1.37,1.59)+beat(eyeTime,2.64,2.73,2.79,3.04) : 0;
+      const motif=cues[openingID];
+      gl.uniform2f(u.facetDrive,introLens?motif[4]:6,introLens?motif[5]*(lockLens+.42*eyeTime):lockLens);
       gl.uniform3f(u.lensMotor,reduce.matches?0:driveLens,lockLens,snapLens);
       gl.uniform2f(u.lids,1-shutter[0],1-shutter[1]);
       gl.uniform2fv(u.gaze,faceState.gaze);

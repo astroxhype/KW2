@@ -666,6 +666,7 @@ function createShaderProgram(gl, vertex, fragment) {
   const clampFluid=(n,limit)=>Math.max(-limit,Math.min(limit,n));
   // The opening and the text reveal share a clock. A skipped opening goes
   // straight to the interactive pose without queuing a late boot sequence.
+  let eyeTime=4;
   let bootStart=-Infinity, bootAge=4, bootEyes=1, thermal=0, ventAt=-Infinity;
   const tankState=new Float32Array(32), lampMemory=new Float32Array(36);
   let shellReveal=1, hero=null;
@@ -691,7 +692,7 @@ function createShaderProgram(gl, vertex, fragment) {
     const x=hero.x*(1-glide);
     const y=hero.y*(1-glide)-hero.lift*arc;
     // Pull out from the eye line before the original flight to the corner.
-    const close=1-ramp(t,.31,1.55);
+    const close=1-ramp(t,.31,1.55)+.058*beat(eyeTime,.35,1.9,2.24,3.28);
     cameraDistance=3.6-1.48*close;
     const scale=(1+(hero.scale-1)*(1-glide)+.035*arc)*(1+1.33*close);
     modelScale=.71+.12*ramp(t,2.22,2.85);
@@ -747,7 +748,8 @@ function createShaderProgram(gl, vertex, fragment) {
   }
   function updateSystems(now,dt){
     if(reduce.matches || held || dj || outro) bootStart=-Infinity;
-    bootAge=Math.min(4,Math.max(0,(now-bootStart)/1000));
+    eyeTime=Math.max(0,(now-bootStart)/1000);
+    bootAge=Math.min(4,Math.min(eyeTime,.29)+Math.max(0,eyeTime-3.29));
     bootEyes=ramp(bootAge,.045,.29);
     shellReveal=ramp(bootAge,.41,1.87);
     if(hero && bootAge>=3) dockInstantly();
@@ -797,8 +799,21 @@ function createShaderProgram(gl, vertex, fragment) {
       faceState.lids[j]=bootEyes*(1-.34*beat(t,.92,1.31,1.42,1.82)+(faceState.lids[j]-1)*release);
     }
     faceState.offset[1]-=.028*settle;
+    if(eyeTime<3.29){
+      const e=eyeTime;
+      const turn=beat(e,.48,1.13,1.29,1.98)-.77*beat(e,1.42,1.95,2.11,2.87);
+      faceState.tilt[0]+=.18*turn;
+      faceState.tilt[2]-=.047*turn;
+      faceState.tilt[1]+=.095*beat(e,1.99,2.34,2.44,3.04);
+      faceState.gaze[0]=.46*(beat(e,.38,.86,1.19,1.88)-beat(e,1.35,1.69,2.1,2.76));
+      for(let j=0;j<2;j++){
+        faceState.lids[j]=ramp(e,.055+.19*j,.38+.19*j)*(1-beat(e,2.05,2.21,2.38,2.62));
+      }
+    }
     faceState.charge*=release;
     faceState.focus*=release;
+    faceState.charge+=.52*beat(eyeTime,2.38,2.65,2.71,3.26);
+    faceState.focus+=.63*beat(eyeTime,.75,1.13,1.65,2.12);
     faceState.power=bootEyes*(1.18+(faceState.power-1.18)*ramp(t,.54,1.31));
   }
   const moodColors={knock:[1,.07,.032],copy:[.12,1,.47],sleep:[.63,.48,1]};
@@ -3085,7 +3100,7 @@ function createShaderProgram(gl, vertex, fragment) {
       float glass = exp(-abs(slot.y-.018)*260.)*lit;
       float spill = .16*falloff+.12*exp(-outside*94.)+.34*bounce;
       float reflector = bell(lens-.009,.005)*smoothstep(-.01,.034,-slot.y);
-      metal += vec3(coverGlint*shellReveal)+core*energy*.23*reflector;
+      metal += vec3(coverGlint*mix(.82,1.,shellReveal)*smoothstep(.02,.55,opening))+core*energy*.23*reflector;
       float outputGain = energy*(1.-glyph)*(throughLens ? .28 : 1.);
       metal += outputGain*(ink*spill+core*(.19*glass+.15*bounce));
 

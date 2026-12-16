@@ -505,4 +505,29 @@ h1,.email a,#sound {white-space:nowrap}
   animation:develop var(--sweep,.9s) linear var(--start,.9s) backwards,entry-glow .9s ease-out var(--start,.9s),spectral-ink 1s ease-in-out var(--start,.9s)
 }
 .arriving .ink :is(strong,em){animation-name:spectral-ink;animation-delay:calc(var(--start,.9s) + .15s)}
+#deck [hidden] {display:none}
+#deck .deck-actions, #local-bar {gap:10px;flex-wrap:wrap}
+#track-status {flex:1;min-width:70px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#deck .song-picker {position:relative;cursor:pointer;color:var(--accent);padding:7px 0}
+.song-picker input {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.song-picker:focus-within {outline:2px solid currentColor;outline-offset:3px}
+#deck:has(#local-bar:not([hidden])) .deck-actions a {display:none}
 
+/* Give the moving arms and light cones a full projection during a set. */
+#bloom.performing:not(.on-stage) {
+  --size:min(48vw, 66svh, 640px);
+  height:var(--size);
+  bottom:1svh;
+  right:1vw;
+}
+#bloom.performing:not(.on-stage) canvas {
+  inset:0;
+  width:100%;
+  height:100%;
+}
+@media(max-width:760px) and (orientation:portrait) {
+  #bloom.performing:not(.on-stage) {
+    --size:min(98vw, 48svh);
+    right:calc(50vw - var(--size) / 2);
+  }
+}

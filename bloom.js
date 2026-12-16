@@ -340,6 +340,81 @@ function createShaderProgram(gl, vertex, fragment) {
   const deck = document.querySelector('#deck');
   const player = deck.querySelector('iframe');
   document.querySelector('#stop-dj').onclick = () => { if (dj) toggleDJ(); };
+  // Local playback stays in the browser. The Spotify frame has its own audio graph.
+  const picker = document.querySelector('#dj-file');
+  const localBar = document.querySelector('#local-bar');
+  const status = document.querySelector('#track-status');
+  let audioContext, analyser, bins, songURL;
+  let bass = 0, sparkle = 0, bassFloor = .2, lastKick = -1;
+  function releaseSong() {
+    if (!songURL) return;
+    track.pause();
+    track.removeAttribute('src');
+    track.load();
+    URL.revokeObjectURL(songURL);
+    songURL = null;
+    picker.value = '';
+    localBar.hidden = true;
+    player.hidden = false;
+    bass = sparkle = 0;
+    if (dj) player.src = player.dataset.src;
+  }
+  document.querySelector('#back-spotify').onclick = releaseSong;
+  const playback = document.querySelector('#track-play');
+  playback.onclick = () => {
+    if (!track.paused) track.pause();
+    else {
+      if (soundButton.getAttribute('aria-pressed') !== 'true') soundButton.click();
+      audioContext?.resume();
+      track.play().catch(() => status.textContent = 'Try another audio file');
+    }
+  };
+  track.onplay = () => playback.textContent = 'Pause';
+  track.onpause = () => playback.textContent = 'Play';
+  picker.onchange = () => {
+    const file = picker.files[0];
+    if (!file || !dj) return;
+    if (!audioContext) {
+      audioContext = new AudioContext();
+      analyser = audioContext.createAnalyser();
+      analyser.fftSize = 2048;
+      analyser.smoothingTimeConstant = .48;
+      bins = new Uint8Array(analyser.frequencyBinCount);
+      audioContext.createMediaElementSource(track).connect(analyser).connect(audioContext.destination);
+    }
+    audioContext.resume();
+    if (songURL) URL.revokeObjectURL(songURL);
+    player.removeAttribute('src');
+    player.hidden = true;
+    localBar.hidden = false;
+    status.textContent = file.name;
+    songURL = URL.createObjectURL(file);
+    track.src = songURL;
+    bassFloor = .2;
+    if (soundButton.getAttribute('aria-pressed') !== 'true') soundButton.click();
+    track.play().catch(() => status.textContent = 'Try another audio file');
+  };
+  track.addEventListener('error',() => {
+    if (songURL) status.textContent = 'Try another audio file';
+  });
+  function sampleSong(now) {
+    if (!songURL || track.paused) {
+      bass = sparkle = 0;
+      return;
+    }
+    analyser.getByteFrequencyData(bins);
+    const hz = audioContext.sampleRate / analyser.fftSize;
+    let low = 0, high = 0;
+    const end = Math.ceil(160/hz);
+    for (let i=1; i<end; i++) low += bins[i];
+    for (let i=90; i<340; i+=5) high += bins[i];
+    low /= 255*(end-1);
+    bassFloor += .055*(low-bassFloor);
+    if (low > bassFloor+.09 && now-lastKick > 180) lastKick = now;
+    bass = Math.min(1,low*.58+Math.max(0,low-bassFloor)*2.6);
+    sparkle = Math.min(1,high/7800);
+    bounce = Math.max(bass*.54,Math.exp(-(now-lastKick)/135));
+  }
   let outro=null, nextDiva=true;
   function finishOutro(instant=false) {
     if(!outro) return;
@@ -403,9 +478,14 @@ function createShaderProgram(gl, vertex, fragment) {
     const previous = dj;
     dj = previous ? null : {modeIndex, shadesOn, start:now, untilToss:1+Math.floor(Math.random()*3)};
     deck.hidden = !dj;
+    bloom.classList.toggle('performing',Boolean(dj));
+    if (software && canvas.hidden) software.resize();
     surprise.setAttribute('aria-pressed',String(!!dj));
     if (dj) player.src = player.dataset.src;
-    else player.removeAttribute('src');
+    else {
+      releaseSong();
+      player.removeAttribute('src');
+    }
     if(previous && !reduce.matches) {
       outro={start:now,diva:nextDiva,saved:previous,tilt:faceState.tilt.slice(),
         offset:faceState.offset.slice(),arms:armDance.slice()};
@@ -424,11 +504,15 @@ function createShaderProgram(gl, vertex, fragment) {
     restart();
   }
   function updateBeat(now) {
-    if (!dj || reduce.matches) return;
+    if (!dj || reduce.matches) {
+      bass = sparkle = 0;
+      return;
+    }
     const seconds = track.paused || track.readyState < 2
       ? (now-dj.start)/1000 : track.currentTime - Number(track.dataset.offset);
     beats = Math.max(0,seconds * Number(track.dataset.bpm)/60);
     bounce = Math.pow(.5+.5*Math.cos(beats*Math.PI*2),3);
+    sampleSong(now);
   }
   let lightingTime = 0;
   let impactTime = -Infinity;
@@ -1119,7 +1203,11 @@ function createShaderProgram(gl, vertex, fragment) {
       if(act) idle=Math.max(idle,.167*reactionArms[i]);
       // All eight slides hit their stops together before the glide.
       const stretch=beat(bootAge,1.16,1.49,1.98,2.72);
-      const target = hero ? .085*stretch : Math.min(.17,.169*napArms[i]+.165*stretch+(1-doze)*((dj || outro ? .168*armDance[i] : idle)+load)+.155*hold+.132*tap+.16*recoil+armBoost(i,now));
+      const breathing = .006*(1+Math.sin(elapsed*1.64-i*.19));
+      const beatLift = .024*(bounce+bass*Math.max(0,Math.cos(i*Math.PI/4-beats)));
+      const extensionPose = dj || outro ? .146*armDance[i]+beatLift : idle+breathing;
+      const target = hero ? .085*stretch : Math.min(.17,.169*napArms[i]+.165*stretch+
+        (1-doze)*(extensionPose+load)+.155*hold+.132*tap+.16*recoil+armBoost(i,now));
       let v = speeds[i], p = travel[i];
       let sleeve = collars[i*2], speed = collarVelocity[i];
       for (let step=0; step<steps; step++) {
@@ -1886,7 +1974,7 @@ function createShaderProgram(gl, vertex, fragment) {
     pose.pitch += (dragPitch-pose.pitch)*swivel;
 
     // Eyes acquire the target before the shell turns to follow.
-    const eyes = still ? 1 : 1-Math.exp(-dt/57);
+    const eyes = still ? 1 : 1-Math.exp(-dt/(57+45*follow*(1-pose.press)));
     const head = still ? 1 : 1-Math.exp(-dt/232);
     const camera = window.openingPreview?.camera;
     const plannerX = targetX+microX;
@@ -2009,7 +2097,8 @@ function createShaderProgram(gl, vertex, fragment) {
       const wakeBlend = 1-ramp(wakeAge,.16,.24);
       power += (flicker-power)*wakeBlend;
     }
-    faceState.power = power;
+    const breathing = still ? 0 : Math.sin(t*1.64)*(1-sleepBlend);
+    faceState.power = power*(1+.034*breathing+.18*bass+.09*sparkle);
 
     const settle = beat(tap,.33,.52,.55,.89);
     const roll = .15+.038*Math.sin(t*.98)+.13*pose.x+.14*pulse-.035*settle+
@@ -2020,7 +2109,9 @@ function createShaderProgram(gl, vertex, fragment) {
     const nod = .24+.31*pose.y+.055*Math.sin(t*1.15);
     faceState.tilt[0] = Math.max(-1.18,Math.min(1.18,look+pose.yaw+headSpring.tiltX));
     faceState.tilt[1] = Math.max(-.63,Math.min(.84,nod+pose.pitch+headSpring.tiltY));
-    faceState.tilt[2] = roll+headSpring.tiltZ;
+    const attention = follow*(1-sleepBlend)*(1-pose.press);
+    faceState.tilt[2] = roll+headSpring.tiltZ+.09*attention*(pose.eyeX-pose.x)+.018*breathing;
+    faceState.tilt[1] += .015*breathing;
     faceState.offset[0] = -.024*pulse;
     // Leave room for the extended tips above the usual silhouette.
     faceState.offset[1] = -.0864+.017*Math.sin(t*1.7)+.058*pulse-.014*settle-
@@ -2204,9 +2295,9 @@ function createShaderProgram(gl, vertex, fragment) {
   }
   function mesh(compact=false) {
     const petals = 8;
-    const segments = compact?16:40;
+    const segments = compact?22:40;
     const slices = petals * segments;
-    const rings = compact?28:64;
+    const rings = compact?36:64;
     const vertices = new Float32Array((rings+1) * slices * 6);
     const indices = new Uint16Array(rings * slices * 6);
     const patch = [];
@@ -4132,16 +4223,45 @@ function createShaderProgram(gl, vertex, fragment) {
   // WebGL can be disabled or its context can be lost. Rasterize the same
   // triangles on the CPU, with a depth buffer for the shell and visor.
   function softwareRenderer(surface) {
-    const context = surface.getContext('2d');
+    const context = surface.getContext('2d',{willReadFrequently:true});
     const shell = mesh(true);
     const shield = shadesMesh();
     const projected = new Float32Array(shell.vertices.length);
-    let image, depth, side;
+    let image, depth, radiance, side;
+    // Keep LED highlights above display white until the final exposure pass.
+    const exposure = new Uint8ClampedArray(4096);
+    for (let i=0;i<exposure.length;i++) {
+      exposure[i] = i<155 ? i : 255-100*Math.exp((155-i)/100);
+    }
+    let sweepX = 0, sweepY = 0;
+    const shutter = [0,0], velocity = [0,0];
+    // Damped hinge with magnetic pull near the closed stop.
+    function moveFlaps(dt) {
+      for (let i=0;i<2;i++) {
+        const target = 1-ramp(faceState.lids[i],.035,.48);
+        if (reduce.matches || !paintedAt) {
+          shutter[i] = target;
+          velocity[i] = 0;
+          continue;
+        }
+        for (let left=dt;left>0;left-=5) {
+          const step = Math.min(5,left)/1000;
+          const strength = target > shutter[i] ? 94 : 72;
+          const pull = target>.96 && shutter[i]>.72 ? 280 : 0;
+          velocity[i] += step*((target-shutter[i])*strength*strength-1.5*strength*velocity[i]+pull);
+          shutter[i] += velocity[i]*step;
+          if (shutter[i] <= 0 || shutter[i] >= 1) {
+            shutter[i] = Math.min(1,Math.max(0,shutter[i]));
+            velocity[i] = 0;
+          }
+        }
+      }
+    }
 
     function resize() {
       const width = bloom.getBoundingClientRect().width;
       if (!width) return;
-      const size=Math.min([352,280,220,176][pacing.tier],Math.round(width*Math.min(1.5,devicePixelRatio)));
+      const size=Math.min([448,352,288,224][pacing.tier],Math.round(width*Math.min(1.5,devicePixelRatio)));
       const bounds = getComputedStyle(surface);
       if(size===side && surface.width===Math.round(parseFloat(bounds.width)*side/width) &&
         surface.height===Math.round(parseFloat(bounds.height)*side/width)) return;
@@ -4149,6 +4269,7 @@ function createShaderProgram(gl, vertex, fragment) {
       surface.width = Math.round(parseFloat(bounds.width)*side/width);
       surface.height = Math.round(parseFloat(bounds.height)*side/width);
       image = context.createImageData(surface.width,surface.height);
+      radiance = new Float32Array(image.data.length);
       depth = new Float32Array(surface.width*surface.height);
     }
 
@@ -4223,13 +4344,23 @@ function createShaderProgram(gl, vertex, fragment) {
     }
 
     function shade(index,x,y,z,nx,ny,nz,front,glasses,part) {
-      const pixels = image.data;
+      const pixels = radiance;
       const rim = (1-nz)**3;
       const rx = 2*nx*nz, ry = 2*ny*nz;
       const strip = Math.max(0,1-Math.abs(rx+.74)*6)*Math.max(0,1-Math.abs(ry-.28)*1.4);
       const sky = Math.max(0,ry);
       const highlight = Math.max(0,1-Math.abs(ry-.76)*7)*Math.max(0,1-Math.abs(rx+.25)*1.8);
-      let steel = 16+sky*sky*72+strip*108+highlight*94+rim*130;
+      // Reflect the moving studio lights off brushed metal and a ceramic face.
+      const ceramic = !part && !glasses;
+      const grainLine = (y-.21*x)*210;
+      const grain = Math.sin(grainLine+.36*Math.sin(63*x))*Math.sin(grainLine*.29);
+      const roughness = ceramic ? .16 : .32+.042*grain;
+      const fresnel = .045+.955*rim;
+      const panel = rx*sweepX+ry*sweepY;
+      const specular = roughness*roughness/(roughness*roughness+22*(panel-.49)**2);
+      const movingLight = specular*(.2+.8*sky)*(ceramic ? 54 : 95);
+      let steel = (ceramic ? 11 : 21)+sky*sky*64+strip*106+highlight*85+fresnel*126+movingLight;
+      if (!ceramic) steel *= 1+.043*grain;
       let light = Math.max(0,-ry)*.2+Math.max(0,nx-ny)*rim*.88;
       light += Math.max(0,nx-.77)*2*Math.max(0,1-Math.abs(ny));
       let white = 0;
@@ -4424,6 +4555,9 @@ function createShaderProgram(gl, vertex, fragment) {
           const horizon = ramp(ry+.14*rx+.045,-.09,.27);
           steel = 6+32*horizon+58*rim+shine*(36+219*horizon)*(.24+.76*vertical);
           steel += (51*border+99*bevel)*(.3+.7*vertical);
+          const reflection = bell(windowX-.45*sweepX,.065)*vertical;
+          steel += reflection*(42+67*sparkle);
+          steel += 45*reflection*bass;
           const path = Math.abs(y-bottom-.022);
           const rail = 1-ramp(path,.002,.01);
           const tracer = 1-ramp(Math.abs(edge-.54+.66*faceState.hud[0]),0,.13);
@@ -4446,7 +4580,10 @@ function createShaderProgram(gl, vertex, fragment) {
           const panelWeight=ramp(z,.04,.22)*ramp(radius,.25,.34)*(1-ramp(radius,.57,.72));
           const seam=(1-ramp(radialGap,.0018,.0055))*panelWeight;
           const ring=Math.max(1-ramp(Math.abs(radius-.365),.0015,.0048),1-ramp(Math.abs(radius-.515),.0015,.0048))*panelWeight;
-          steel=Math.max(0,steel-seam*11-ring*9);
+          // Articulated tips shade the recess as they retract.
+          const undercut = bell(radius-.56,.059)*(1-travel[idx]/.17)*panelWeight;
+          steel=Math.max(0,steel*(1-.46*undercut)-seam*15-ring*11);
+          if (part && radialGap<.045) steel += 23*bell(radialGap-.024,.006)*sky;
           steel+=(bell(radius-.365,.006)+bell(radius-.515,.006))*panelWeight*4*sky;
         }
       }
@@ -4467,7 +4604,7 @@ function createShaderProgram(gl, vertex, fragment) {
           u -= .38*v;
         } else if (Math.abs(u)<.11 && Math.abs(v)<.052) steel = 4*reveal;
         const open = faceState.lids[left ? 0 : 1];
-        const travel = ramp(open,.04,.48);
+        const travel = 1-shutter[left ? 0 : 1];
         const socket = Math.hypot(Math.max(0,Math.abs(u)-.095),Math.max(0,Math.abs(v)-.036))-.018;
         if (travel < 1 && socket < 0 && !glasses) {
           const angle = travel*Math.PI/2;
@@ -4476,7 +4613,8 @@ function createShaderProgram(gl, vertex, fragment) {
           if (depth >= 0) {
             const bevel = 1-ramp(Math.abs(depth-.003),.001,.006);
             const reflection = Math.exp(-84*Math.abs(depth-.023-.44*u*u+.012*Math.sin(angle)));
-            const plate = (12+35*reflection+65*bevel)*reveal;
+            const mill = 1-ramp(Math.abs(depth-.012),.001,.004);
+            const plate = (11+35*reflection+bevel*(58+42*open)-7*mill+2*grain)*reveal;
             pixels[index] = plate*.76;
             pixels[index+1] = plate*.86;
             pixels[index+2] = plate;
@@ -4504,6 +4642,9 @@ function createShaderProgram(gl, vertex, fragment) {
           const facet=(Math.abs(pupilX)/facetWidth+Math.abs(pupilY)/facetHeight-1.02)*Math.min(lensWidth,lensHeight);
           dist+=(Math.max(dist,facet)-dist)*Math.min(1,aperture*.78);
         }
+        // A curved cover refracts the light guide at grazing angles.
+        const curve = pupilX/lensWidth;
+        const glassY = pupilY+.005*curve*curve;
         if (!glasses && expressionLED[1]>0) {
           const x=left?u:-u;
           let glyph;
@@ -4572,7 +4713,17 @@ function createShaderProgram(gl, vertex, fragment) {
             white+=tracer*210;
           }
         }
-        light += energy*(1-ramp(dist,0,.006)+.35*(1-ramp(dist,0,.08)));
+        const diffuser = 1-ramp(dist,-.002,.005);
+        const glint = bell(glassY-.018-.005*sweepY,.004)*bell(curve-.42*sweepX,.54);
+        const scratch = bell(glassY+.3*pupilX-.026,.0017)*bell(curve-.37,.18);
+        const guide = (1-expressionLED[1])*energy;
+        white += guide*(68*glint+18*scratch)*diffuser;
+        light += energy*(diffuser+.27*(1-ramp(dist,0,.08)));
+        if (!glasses && socket>0) {
+          const reflected = bell(socket-.007,.022)*ramp(-v,.01,.065);
+          light += guide*.48*reflected;
+          steel *= 1-.34*bell(socket-.016,.013)*ramp(v,.016,.053);
+        }
         if (!glasses) {
           const outside = Math.max(0,dist);
           const bounce = Math.exp(-128*Math.abs(socket-.004))*(.12+.63*ramp(-v,.012,.061));
@@ -4633,13 +4784,101 @@ function createShaderProgram(gl, vertex, fragment) {
       }
     }
 
+    // Composite light in a small buffer so the blur cost stays independent of screen DPI.
+    const diffuse = document.createElement('canvas');
+    const veil = diffuse.getContext('2d',{willReadFrequently:true});
+    const glow = document.createElement('canvas');
+    const haze = glow.getContext('2d',{willReadFrequently:true});
+    const motes = Array.from({length:64}, (_,i) => ({
+      angle:i*2.399963, radius:.18+.31*((i*31)%67)/67, speed:.08+.012*(i%9)
+    }));
+    function atmosphere() {
+      const width = surface.width, height = surface.height;
+      const small = Math.ceil(width/4);
+      if (glow.width !== small || glow.height !== Math.ceil(height/4)) {
+        glow.width = small;
+        glow.height = Math.ceil(height/4);
+        diffuse.width = Math.ceil(width/15);
+        diffuse.height = Math.ceil(height/15);
+      }
+      haze.clearRect(0,0,glow.width,glow.height);
+      haze.drawImage(surface,0,0,glow.width,glow.height);
+      const sample = haze.getImageData(0,0,glow.width,glow.height);
+      const data = sample.data;
+      for (let i=0;i<data.length;i+=4) {
+        const peak = Math.max(data[i],data[i+1],data[i+2]);
+        data[i+3] *= ramp(peak,115,244);
+      }
+      haze.putImageData(sample,0,0);
+      context.save();
+      context.globalCompositeOperation = 'lighter';
+      context.globalAlpha = .21+.12*bass;
+      context.drawImage(glow,0,0,width,height);
+      veil.clearRect(0,0,diffuse.width,diffuse.height);
+      veil.drawImage(glow,0,0,diffuse.width,diffuse.height);
+      context.globalAlpha = .48+.16*bass;
+      context.drawImage(diffuse,0,0,width,height);
+      context.globalAlpha = 1;
+      const cx = side*.5*(1+faceState.offset[0]);
+      const cy = side*.5*(1-faceState.offset[1]);
+      context.translate(cx,cy);
+      if (dj && !reduce.matches) {
+        context.save();
+        context.globalCompositeOperation = 'destination-over';
+        for (let i=0;i<4;i++) {
+          context.save();
+          context.rotate(i*Math.PI/2+Math.sin(elapsed*.95+i)*.41+beats*.095);
+          const reach = side*.58;
+          const cone = context.createLinearGradient(0,0,0,-reach);
+          const tint = i%2 ? '94,182,255' : '208,92,255';
+          cone.addColorStop(0,'rgba('+tint+',0)');
+          cone.addColorStop(.53,'rgba('+tint+','+(.16+.26*bounce)+')');
+          cone.addColorStop(1,'rgba('+tint+',0)');
+          context.fillStyle = cone;
+          for (let j=1;j<=6;j++) {
+            context.globalAlpha = .18;
+            const spread = side*(.018+j*.017);
+            context.beginPath();
+            context.moveTo(0,0);
+            context.lineTo(-spread,-reach);
+            context.lineTo(spread,-reach);
+            context.fill();
+          }
+          context.restore();
+        }
+        context.restore();
+      }
+      if (!reduce.matches && shellReveal>.6) {
+        context.fillStyle = 'rgb('+Array.from(center,c=>Math.round(135+120*c)).join(',')+')';
+        for (const mote of motes) {
+          const phase = mote.angle+elapsed*mote.speed;
+          const distance = side*mote.radius;
+          context.globalAlpha = (.12+.25*Math.sin(phase*3)**2)*(dj ? 1+sparkle : .48);
+          const size = side*.0025*(1+.45*Math.cos(phase*2));
+          context.beginPath();
+          context.arc(distance*Math.cos(phase),distance*Math.sin(phase)*.86,size,0,Math.PI*2);
+          context.fill();
+        }
+      }
+      context.restore();
+    }
     function render() {
       if (!image) return;
-      image.data.fill(0);
+      sweepX = Math.cos(elapsed*.36+faceState.tilt[0]+(dj ? .43*beats : 0));
+      sweepY = Math.sin(elapsed*.36+faceState.tilt[0]+(dj ? .43*beats : 0));
+      moveFlaps(Math.min(100,Math.max(0,previous-paintedAt)));
+      radiance.fill(0);
       depth.fill(-Infinity);
       rasterize(shell,false);
       if (shadeAlpha > 0 && !flight.active) rasterize(shield,true);
+      const buffer = image.data;
+      for (let i=0;i<buffer.length;i+=4) {
+        buffer[i+3] = radiance[i+3];
+        if (!buffer[i+3]) continue;
+        for (let c=i;c<i+3;c++) buffer[c] = exposure[Math.max(0,Math.min(4095,radiance[c]|0))];
+      }
       context.putImageData(image,0,0);
+      atmosphere();
     }
     return {render,resize};
   }
@@ -4801,18 +5040,7 @@ function createShaderProgram(gl, vertex, fragment) {
   }
 
   function startRenderer() {
-    try {
-      gl = canvas.getContext('webgl2',{alpha:true,antialias:false,powerPreference:'high-performance'});
-      if (gl && !gl.isContextLost()) {
-        paint = renderer();
-        canvas.hidden = false;
-        if (softwareCanvas) softwareCanvas.hidden = true;
-        resizeBuffer();
-      } else useSoftware();
-    } catch (error) {
-      console.warn('WebGL mascot unavailable',error);
-      useSoftware();
-    }
+    useSoftware();
     previous = 0;
     resetPacing();
     restart();

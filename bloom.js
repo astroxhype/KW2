@@ -733,14 +733,17 @@ function createShaderProgram(gl, vertex, fragment) {
         return {transform:homeTransform(at,1-ramp(at,.31,1.93))};
       });
       hero.motion=surface.animate(frames,{duration:2600,fill:'both',easing:'linear'});
-      hero.motion.currentTime=Math.max(0,(t-.36)*1000);
+      // rAF and document.timeline share a time origin. Do not defer the flight
+      // to the first compositor tick after the reveal has finished drawing.
+      if(document.timeline?.currentTime!=null)hero.motion.startTime=bootStart+3360;
+      else hero.motion.currentTime=Math.max(0,(t-.36)*1000);
       surface.style.transform='';
     }
     if(!hero.motion)surface.style.transform=homeTransform(t,close);
   }
   function homeTransform(t,close){
-    const u=Math.max(0,Math.min(1,(t-1.22)/1.74));
-    const glide=u*u*u*(10+u*(-15+6*u));
+    const u=Math.max(0,Math.min(1,(t-1.06)/1.9));
+    const glide=u*u*(3-2*u);
     const x=hero.x*(1-glide);
     const y=hero.y*(1-glide)-hero.lift*2.2*glide*(1-glide);
     const grow=ramp(t,1.2,2.92);
@@ -2378,7 +2381,7 @@ function createShaderProgram(gl, vertex, fragment) {
     if(!alloy)initAlloy();
     if(!spray)return;
     if(!wasVisible){
-      alloy.width=alloy.height=Math.min(920,Math.max(320,Math.round(bloom.clientWidth*Math.min(2,devicePixelRatio+ .4))));
+      alloy.width=alloy.height=Math.min(intro?640:920,Math.max(320,Math.round(bloom.clientWidth*Math.min(2,devicePixelRatio+ .4))));
       alloy.style.display='block';wasVisible=true;
     }
     const size=alloy.width,half=size*.5,r=rotation;
@@ -2386,7 +2389,7 @@ function createShaderProgram(gl, vertex, fragment) {
     spray.clearRect(0,0,size,size);
     if(dt>pacing.interval*1.4)quality=Math.max(.24,quality-.08);
     else if(dt<pacing.interval*1.14)quality=Math.min(1,quality+.012);
-    const limit=Math.floor((intro?cloud.length:burst?176:65)*quality*[1,.75,.5,.32][pacing.tier]);
+    const limit=Math.floor((intro?Math.min(240,cloud.length):burst?176:65)*quality*[1,.75,.5,.32][pacing.tier]);
     const tint=intro?openings[openingID][2]:null;
     spray.fillStyle=tint?'rgb('+tint.join(',')+')':lampColor(8);
     for(let i=0;i<limit;i++){
@@ -4355,13 +4358,15 @@ function createShaderProgram(gl, vertex, fragment) {
           gl.bindVertexArray(null);
           const {down: d, up: u} = chain;
           pass(prefilter,d[0],{source:scene},{threshold:.56});
-          for (let i = 1; i < d.length; i++) pass(down,d[i],{source:d[i-1]});
-          for (let i = u.length-1; i >= 0; i--) pass(up,u[i],{source:i === u.length-1 ? d[i+1] : u[i+1],base:d[i]});
+          const moving=hero && bootAge>=1.18;
+          const depth=moving?2:d.length;
+          for (let i = 1; i < depth; i++) pass(down,d[i],{source:d[i-1]});
+          for (let i = depth-2; i >= 0; i--) pass(up,u[i],{source:i === depth-2 ? d[i+1] : u[i+1],base:d[i]});
           pass(streak,chain.streak[0],{source:d[1]},{stride:1.6,isolate:1});
           pass(streak,chain.streak[1],{source:chain.streak[0]},{stride:7,isolate:0});
           pass(rays,chain.rays,{source:d[1]},{focus});
           pass(composite,null,{source:scene,bloom:u[0],flare:chain.streak[1],shafts:chain.rays},
-            {strength:[.135,1.1*flare,.27*flare],
+            {strength:[moving?.21:.135,1.1*flare,.27*flare],
               rhythm:[Number(!!dj && !reduce.matches),beats*.095+.41*Math.sin(elapsed*.95),bounce],tint,focus,leftEye,rightEye});
           gl.activeTexture(gl.TEXTURE0);
           gl.enable(gl.DEPTH_TEST);

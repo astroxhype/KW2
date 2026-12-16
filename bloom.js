@@ -1727,17 +1727,20 @@ function createShaderProgram(gl, vertex, fragment) {
     nap=null;
 
   }
+  const napDelay=90000;
+  let napsTaken=0;
   function sleepPlan(now,idle){
     napArms.fill(0);
     if(reduce.matches || dj || outro || flight.active || bootAge<3){
       nap=waking=null;return;
     }
     if(waking && (now-waking.at>2150 || act || (held && dragged)))waking=null;
-    if(idle<9000 || held){
+    if(idle<napDelay || held){
       if(nap)beginWake(now);
       return;
     }
-    if(!nap && !act){
+    if(!nap && !act && napsTaken<2){
+      napsTaken++;
       nap={name:dealNap(),start:now,side:Math.random()<.5?-1:1,alarm:now+3200+Math.random()*2400};
     }
     if(nap?.name==='nightmare' && now>=nap.alarm && !act){
@@ -1965,8 +1968,9 @@ function createShaderProgram(gl, vertex, fragment) {
 
   function noteInput(now) {
     idleDone=false;
+    const wasAsleep=!!nap;
     beginWake(now);
-    if (!reduce.matches && now-lastInput >= 9000) {
+    if (!reduce.matches && wasAsleep) {
 
       wakeAt = now;
       pointer.time = now;

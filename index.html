@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#000">
+  <meta name="description" content="Ken Wong — a collection of experiments in web design, motion, and code.">
+  <title>Ken Wong</title>
+  <link rel="icon" type="image/svg+xml" href="assets/kw.svg?v=white1">
+  <link rel="preload" href="assets/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/instrument.woff2" as="font" type="font/woff2" crossorigin>
+  <script>document.documentElement.classList.add('opening')</script>
+  <link rel="preload" href="assets/night-shield.webp" as="image">
+  <link rel="stylesheet" href="style.css?v=spectrum12">
+  <script defer src="bloom.js?v=spectrum12"></script>
+  <script defer src="opening.js?v=spectrum12"></script>
+  <script defer src="site.js?v=social1"></script>
+</head>
+<body>
+  <svg id="wakeFx" aria-hidden="true" focusable="false"><circle class="pulseRing" stroke="#ffac61"/><g class="pinion" stroke-dasharray="1 1"><path pathLength="1" stroke-width="1.55" opacity="1" d="M0 0 C26 -6 76 -47 98 -89 Q81 -70 67 -66"/><path pathLength="1" stroke-width="1.4000000000000001" opacity="0.895" d="M0 0 C26 -8 66 -34 88 -76 Q71 -57 57 -53"/><path pathLength="1" stroke-width="1.25" opacity="0.79" d="M0 0 C26 -10 56 -21 78 -63 Q61 -44 47 -40"/><path pathLength="1" stroke-width="1.1" opacity="0.685" d="M0 0 C26 -12 46 -8 68 -50 Q51 -31 37 -27"/><path pathLength="1" stroke-width="0.9500000000000001" opacity="0.5800000000000001" d="M0 0 C26 -14 36 5 58 -37 Q41 -18 27 -14"/><path pathLength="1" stroke-width="0.8" opacity="0.475" d="M0 0 C26 -16 26 18 48 -24 Q31 -5 17 -1"/><g class="embers" fill="#c5f7ff" stroke="none"><circle cx="19" cy="-12" r="0.34"/><circle cx="56" cy="-30" r="0.53"/><circle cx="93" cy="-73" r="0.72"/><circle cx="52" cy="-38" r="0.9100000000000001"/><circle cx="89" cy="-81" r="0.34"/><circle cx="48" cy="-21" r="0.53"/><circle cx="85" cy="-64" r="0.72"/><circle cx="44" cy="-29" r="0.9100000000000001"/><circle cx="81" cy="-72" r="0.34"/><circle cx="40" cy="-12" r="0.53"/><circle cx="77" cy="-55" r="0.72"/><circle cx="36" cy="-20" r="0.9100000000000001"/><circle cx="73" cy="-63" r="0.34"/><circle cx="32" cy="-3" r="0.53"/><circle cx="69" cy="-46" r="0.72"/><circle cx="28" cy="-11" r="0.9100000000000001"/><circle cx="65" cy="-54" r="0.34"/><circle cx="24" cy="6" r="0.53"/><circle cx="61" cy="-37" r="0.72"/></g></g><g class="pinion" stroke-dasharray="1 1"><path pathLength="1" stroke-width="1.55" opacity="1" d="M0 0 C26 -6 76 -47 98 -89 Q81 -70 67 -66"/><path pathLength="1" stroke-width="1.4000000000000001" opacity="0.895" d="M0 0 C26 -8 66 -34 88 -76 Q71 -57 57 -53"/><path pathLength="1" stroke-width="1.25" opacity="0.79" d="M0 0 C26 -10 56 -21 78 -63 Q61 -44 47 -40"/><path pathLength="1" stroke-width="1.1" opacity="0.685" d="M0 0 C26 -12 46 -8 68 -50 Q51 -31 37 -27"/><path pathLength="1" stroke-width="0.9500000000000001" opacity="0.5800000000000001" d="M0 0 C26 -14 36 5 58 -37 Q41 -18 27 -14"/><path pathLength="1" stroke-width="0.8" opacity="0.475" d="M0 0 C26 -16 26 18 48 -24 Q31 -5 17 -1"/><g class="embers" fill="#c5f7ff" stroke="none"><circle cx="19" cy="-12" r="0.34"/><circle cx="56" cy="-30" r="0.53"/><circle cx="93" cy="-73" r="0.72"/><circle cx="52" cy="-38" r="0.9100000000000001"/><circle cx="89" cy="-81" r="0.34"/><circle cx="48" cy="-21" r="0.53"/><circle cx="85" cy="-64" r="0.72"/><circle cx="44" cy="-29" r="0.9100000000000001"/><circle cx="81" cy="-72" r="0.34"/><circle cx="40" cy="-12" r="0.53"/><circle cx="77" cy="-55" r="0.72"/><circle cx="36" cy="-20" r="0.9100000000000001"/><circle cx="73" cy="-63" r="0.34"/><circle cx="32" cy="-3" r="0.53"/><circle cx="69" cy="-46" r="0.72"/><circle cx="28" cy="-11" r="0.9100000000000001"/><circle cx="65" cy="-54" r="0.34"/><circle cx="24" cy="6" r="0.53"/><circle cx="61" cy="-37" r="0.72"/></g></g></svg>
+
+
+  <svg id="copyArrow" aria-hidden="true" width="21" height="27" viewBox="0 0 21 27">
+    <path fill="#ffab73" stroke="#121212" stroke-width="1.5" d="M1 2L19 15H11L16 23L11 26L7 17L1 22Z"/>
+  </svg>
+  <div id="rig" aria-hidden="true"><i></i></div>
+  <div class="light" aria-hidden="true"></div>
+  <main>
+    <header>
+      <h1>
+        <span class="spark" aria-hidden="true"><svg viewBox="0 0 136 70" aria-hidden="true" focusable="false"><path transform="translate(68 242) scale(1 -1)" d="M-62 208Q-42 240 -33 237 -29 234 -57 182 -65 173 -59 188 -44 217 -10 232 9 237 -42 205M-46 203Q-23 220 -16 200 -8 181 14 192 26 196 32 201M-3 206Q5 207 14 217 0 181 24 210 16 182 40 212 43 217 37 214 39 203 62 217" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <span class="name">Ken Wong</span>
+      </h1>
+      <button id="gravity" hidden aria-pressed="false">Tilt</button>
+      <button id="sound" aria-pressed="false" aria-label="Sound">
+        <span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        <span id="sound-label">Sound off</span>
+      </button>
+    </header>
+
+    <div class="intro">
+      <p>I’m a <strong>designer and developer</strong> who likes making the web <em>feel alive.</em> I play with shaders, sound, and motion to give pixels a little personality.</p>
+      <button id="surprise" aria-controls="deck" title="Toggle DJ mode" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M2.2 8.2 3.3 15c.3 1.7 1.4 2.7 3.1 2.7h3.2c1.6 0 2.6-.8 3-2.3l.4-1.5.4 1.5c.4 1.5 1.4 2.3 3 2.3h3.2c1.7 0 2.8-1 3.1-2.7l1.1-6.8c.3-1.8-.7-2.8-2.6-2.8H4.8c-1.9 0-2.9 1-2.6 2.8Z"/>
+          <path d="M3.2 8.4c3.4-1.5 6.3-1.5 9.8 0 3.5-1.5 6.4-1.5 9.8 0" fill="none" stroke="var(--page)" stroke-width="1.2"/>
+        </svg>
+        <span>Surprise me</span>
+      </button>
+    </div>
+
+    <section class="contact">
+      <h2>Get in touch</h2>
+      <div class="email">
+        <a href="mailto:strxnger786@gmail.com"><img src="assets/gmail.png" width="18" height="18" alt="Gmail" style="vertical-align:middle;margin-right:7px">strxnger786@gmail.com</a>
+        <button id="copy" aria-label="Copy email address">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="8" y="8" width="13" height="13" rx="3"/>
+            <path d="M15.5 5V4.8a2 2 0 0 0-2-2H6a3 3 0 0 0-3 3v7.7a2 2 0 0 0 2 2"/>
+          </svg>
+        </button>
+        <span id="status" role="status"></span>
+      </div>
+      <div class="socials">
+        <a href="https://x.com/keonae_sen" target="_blank" rel="noopener noreferrer" aria-label="X profile @keonae_sen"><img src="assets/x.png" width="15" height="15" alt="X"> @keonae_sen <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 13 3M4 3h9v9"/></svg></a>
+        <button id="discord" type="button" aria-label="Copy Discord username keonaesen"><img src="assets/discord.png" width="19" height="19" alt="Discord"> <b>keonaesen</b>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a3 3 0 0 0-3-3H5a3 3 0 0 0-3 3v7a3 3 0 0 0 3 3"/></svg>
+        </button>
+      </div>
+    </section>
+
+    <svg class="signature" viewBox="0 0 108 58" aria-hidden="true">
+      <path pathLength="1" d="M6 34C14 16 35 1 32 9S10 56 9 53c-1-6 27-33 44-42 11-5-10 10-22 18L20 37C50 17 32 53 63 48c15-2 31-10 39-15"/>
+      <path pathLength="1" d="M43 35c10-1 16-12 10-10-5 1-14 15-5 14 6 0 14-10 18-15l-7 13c7-9 20-23 15-12-10 20 10 1 19-4"/>
+    </svg>
+  </main>
+
+  <!-- Add src="assets/music.mp3" to the audio tag and set BPM and first beat offset (seconds). -->
+  <audio id="dj-track" loop preload="none" data-bpm="120" data-offset="0"></audio>
+  <button id="bloom" style="-webkit-touch-callout:none;user-select:none" aria-label="Mascot lighting. Tap to change RGB mode, hold to open the chrome tips, or drag to rotate.">
+    <canvas aria-hidden="true"></canvas>
+    <svg class="dream" viewBox="0 0 180 180" aria-hidden="true" focusable="false" stroke="none">
+      <defs>
+        <linearGradient id="z-face" x1="0" y1="0" x2=".26" y2="1">
+          <stop stop-color="#fff"/><stop offset=".19" stop-color="var(--frost)"/>
+          <stop offset=".46" stop-color="currentColor"/><stop offset=".51" stop-color="var(--depth)"/>
+          <stop offset=".82" stop-color="currentColor"/><stop offset="1" stop-color="var(--frost)"/>
+        </linearGradient>
+        <radialGradient id="z-haze">
+          <stop stop-color="currentColor" stop-opacity=".32"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="z-thread">
+          <stop stop-color="currentColor" stop-opacity="0"/><stop offset=".48" stop-color="var(--frost)" stop-opacity=".66"/>
+          <stop offset="1" stop-color="currentColor" stop-opacity="0"/>
+        </linearGradient>
+        <path id="z-cut" d="M-14-14H17L16-10 0 6H13L10 13H-18L-17 9 0-7H-17Z"/>
+        <path id="z-star" d="M0-7Q.5-.6 6 0Q.5.6 0 7Q-.5.6-6 0Q-.5-.6 0-7"/>
+        <g id="z-body">
+          <circle r="29" fill="url(#z-haze)"/>
+          <use href="#z-cut" y="2.2" fill="var(--depth)" stroke="currentColor" stroke-width=".55"/>
+          <use href="#z-cut" fill="url(#z-face)" stroke="var(--frost)" stroke-width=".65"/>
+          <path d="M-14-14H17L11-12H-13ZM-17 9 0-7 3-7ZM0 6H13L9 7.4H-2Z" fill="white" opacity=".85"/>
+          <path d="M-15 11H10M-12-9H4L-7 2" stroke="var(--depth)" stroke-width=".85" opacity=".65"/>
+        </g>
+      </defs>
+      <g class="plume" fill="none" stroke="url(#z-thread)" stroke-width=".65">
+        <path d="M146 149C76 135 117 66 36 33"/>
+        <path opacity=".48" d="M146 149C46 114 140 81 36 33"/>
+      </g>
+      <g class="drifter"><use href="#z-body"/><use class="glint" href="#z-star" fill="white"/></g>
+      <g class="drifter"><use href="#z-body"/><use class="glint" href="#z-star" fill="white"/></g>
+      <g class="drifter"><use href="#z-body"/><use class="glint" href="#z-star" fill="white"/></g>
+      <g class="motes" fill="var(--frost)">
+        <circle cx="119" cy="116" r="1"/><circle cx="88" cy="105" r=".9"/><circle cx="101" cy="77" r="1.3"/>
+        <circle cx="50" cy="66" r="1.1"/><circle cx="69" cy="32" r=".8"/><circle cx="38" cy="49" r=".65"/>
+        <use href="#z-star" transform="translate(66 87) scale(.64)"/><use href="#z-star" transform="translate(123 96) scale(.48)"/>
+      </g>
+    </svg>
+
+  </button>
+  <div id="flight" aria-hidden="true"><i></i><i></i></div>
+  <aside id="deck" hidden>
+    <iframe title="Something To Give Each Other by Troye Sivan" allow="encrypted-media; fullscreen; picture-in-picture" data-src="https://open.spotify.com/embed/album/5UcGyEltve5psjxSRsHx8E?theme=0"></iframe>
+    <div><a href="https://open.spotify.com/album/5UcGyEltve5psjxSRsHx8E" target="_blank" rel="noopener">Open in Spotify ↗</a><button id="stop-dj">End DJ mode</button></div>
+  </aside>
+</body>
+</html>

@@ -695,6 +695,7 @@ function createShaderProgram(gl, vertex, fragment) {
     cameraDistance=3.6;hideAlloy();
     bootStart=-Infinity;bootAge=4;bootEyes=shellReveal=1;modelScale=.83;
     if(!hero)return;
+    hero.motion?.cancel();
     hero=null;
     bloom.classList.remove('on-stage');
     canvas.style.transform='';
@@ -711,19 +712,34 @@ function createShaderProgram(gl, vertex, fragment) {
       clearEyeWindow();
       if(paint){if(canvas.hidden)software.resize();else resizeBuffer();}
     }
-    const u=Math.max(0,Math.min(1,(t-1.88)/1.10));
-    // Quintic easing makes both position and acceleration continuous at rest.
-    const glide=u*u*u*(10+u*(-15+6*u));
-    const arc=4*glide*(1-glide);
-    const x=hero.x*(1-glide);
-    const y=hero.y*(1-glide)-hero.lift*arc;
-    // Pull out from the eye line before the original flight to the corner.
-    const close=1-ramp(t,.31,1.55)+.058*beat(eyeTime,.35,1.9,2.24,3.28);
-    cameraDistance=3.6-1.48*close;
-    const scale=(1+(hero.scale-1)*(1-glide)+.035*arc)*(1+1.33*close);
-    modelScale=.71+.12*ramp(t,2.22,2.85);
     const surface=canvas.hidden ? softwareCanvas : canvas;
-    surface.style.transform=u===1?'':'translate3d('+x+'px,'+y+'px,0) scale('+scale+')';
+    const close=1-ramp(t,.31,1.93)+.058*beat(eyeTime,.35,1.9,2.24,3.28);
+    cameraDistance=3.6-1.48*close;
+    modelScale=.71+.12*ramp(t,1.2,2.92);
+    if(t<.36){
+      surface.style.transform=homeTransform(t,close);
+      return;
+    }
+    if(!hero.motion && surface.animate){
+      const frames=Array.from({length:157},(_,i)=>{
+        const at=.36+i/60;
+        return {transform:homeTransform(at,1-ramp(at,.31,1.93))};
+      });
+      hero.motion=surface.animate(frames,{duration:2600,fill:'both',easing:'linear'});
+      hero.motion.currentTime=Math.max(0,(t-.36)*1000);
+      surface.style.transform='';
+    }
+    if(!hero.motion)surface.style.transform=homeTransform(t,close);
+  }
+  function homeTransform(t,close){
+    const u=Math.max(0,Math.min(1,(t-1.22)/1.74));
+    const glide=u*u*u*(10+u*(-15+6*u));
+    const x=hero.x*(1-glide);
+    const y=hero.y*(1-glide)-hero.lift*2.2*glide*(1-glide);
+    const grow=ramp(t,1.2,2.92);
+    const scale=(1+(hero.scale-1)*(1-glide))*(1+1.33*close)*
+      (.71+.12*glide)/(.71+.12*grow);
+    return 'translate3d('+x+'px,'+y+'px,0) scale('+scale+')';
   }
   window.addEventListener('ken-start',event=>{
     if(reduce.matches || dj || held)return;
@@ -2358,7 +2374,7 @@ function createShaderProgram(gl, vertex, fragment) {
       alloy.style.display='block';wasVisible=true;
     }
     const size=alloy.width,half=size*.5,r=rotation;
-    alloy.style.transform=intro?(canvas.hidden?softwareCanvas:canvas).style.transform:'';
+    alloy.style.transform=intro?homeTransform(bootAge,1-ramp(bootAge,.31,1.93)):'';
     spray.clearRect(0,0,size,size);
     if(dt>pacing.interval*1.4)quality=Math.max(.24,quality-.08);
     else if(dt<pacing.interval*1.14)quality=Math.min(1,quality+.012);

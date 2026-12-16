@@ -687,7 +687,11 @@ function createShaderProgram(gl, vertex, fragment) {
   let bootStart=-Infinity, bootAge=4, bootEyes=1, thermal=0, ventAt=-Infinity;
   const tankState=new Float32Array(32), lampMemory=new Float32Array(36);
   let shellReveal=1, hero=null;
+  function clearEyeWindow(){
+    for(const key of ['width','height','marginLeft','marginTop','transformOrigin'])canvas.style[key]='';
+  }
   function dockInstantly(){
+    clearEyeWindow();
     cameraDistance=3.6;hideAlloy();
     bootStart=-Infinity;bootAge=4;bootEyes=shellReveal=1;modelScale=.83;
     if(!hero)return;
@@ -702,6 +706,11 @@ function createShaderProgram(gl, vertex, fragment) {
   }
   function flyHome(t) {
     if(!hero)return;
+    if(hero.macro && t>=.36){
+      hero.macro=false;
+      clearEyeWindow();
+      if(paint){if(canvas.hidden)software.resize();else resizeBuffer();}
+    }
     const u=Math.max(0,Math.min(1,(t-1.88)/1.10));
     // Quintic easing makes both position and acceleration continuous at rest.
     const glide=u*u*u*(10+u*(-15+6*u));
@@ -724,10 +733,11 @@ function createShaderProgram(gl, vertex, fragment) {
     const box=bloom.getBoundingClientRect(),side=box.width;
     // Full square surface starts at (14%,6%) inside the corner button.
     const eyeLine=.5-.112*.71/(2*(1-frontSurfaceZ(.173,.112)/cameraDistance));
-    hero={x:innerWidth/2-box.left-.64*side,
+    hero={eyeLine,macro:true,x:innerWidth/2-box.left-.64*side,
       y:innerHeight/2-box.top-.06*box.height-eyeLine*side,
       lift:Math.min(68,innerHeight*.092),scale:Math.min(1.35,500/side,innerWidth*.94/side,innerHeight*.91/side)};
     bloom.style.setProperty('--eye-line',eyeLine*100+'%');
+    if(paint){if(canvas.hidden)software.resize();else resizeBuffer();}
     flyHome(0);
     restart();
   });
@@ -4518,7 +4528,7 @@ function createShaderProgram(gl, vertex, fragment) {
       const density = Math.min(2,Math.max(1.2,devicePixelRatio));
       const budget = [736,640,560,512][pacing.tier];
       const limit = Math.max(budget,Math.min(768,Math.ceil(width)));
-      const size = Math.min(limit,Math.ceil(width*density));
+      const size = hero?.macro ? Math.min(1024,Math.ceil(width*hero.scale*2.4)) : Math.min(limit,Math.ceil(width*density));
       const bounds = getComputedStyle(surface);
       if(size===side && surface.width===Math.round(parseFloat(bounds.width)*side/width) &&
         surface.height===Math.round(parseFloat(bounds.height)*side/width)) return;
@@ -5392,6 +5402,20 @@ function createShaderProgram(gl, vertex, fragment) {
     // portion. This saves multisample memory without upscaling the silhouette.
     const side = bloom.getBoundingClientRect().width;
     if (!side) return;
+    // Keep the original square projection. Render only the strip containing both eyes.
+    if(hero?.macro){
+      const full=Math.ceil(Math.min(2304,side*hero.scale*2.42*Math.max(1.5,devicePixelRatio)));
+      const dx=Math.floor(full*.16),dy=Math.floor(full*.24);
+      const w=full-2*dx,h=full-2*dy,unit=side/full;
+      Object.assign(canvas.style,{width:w*unit+'px',height:h*unit+'px',
+        marginLeft:dx*unit+'px',marginTop:dy*unit+'px',
+        transformOrigin:'50% '+(hero.eyeLine*side-dy*unit)+'px'});
+      if(canvas.width!==w)canvas.width=w;
+      if(canvas.height!==h)canvas.height=h;
+      sceneViewport.splice(0,4,-dx,-dy,full,full);
+      gl.viewport(...sceneViewport);
+      return;
+    }
     // Prefer reducing glow resolution before lowering mesh resolution.
     const density = Math.min(1200/side,Math.max(1.25,Math.min(devicePixelRatio,[2.5,2.5,2,1.65][pacing.tier])));
     const size = Math.round(side*density);

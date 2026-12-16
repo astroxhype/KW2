@@ -3265,6 +3265,15 @@ function createShaderProgram(gl, vertex, fragment) {
 
     void main() {
       vec3 N = normalize(n);
+      // In the blackout only the glass, shutters and light guides are visible.
+      if(shellReveal==0. && layer<.5 && shadow==0.){
+        float aa=.65*length(fwidth(local.xy));
+        vec3 glassOnly=vec3(0.);
+        if(local.z>.21 && abs(local.x)<.52 && abs(local.y-.112)<.35)
+          glassOnly=lenses(glassOnly,local.xy-gaze*vec2(.039,.037),aa,true,false);
+        color=vec4(glassOnly,1.);
+        return;
+      }
       float caustic = 0.;
       float crest = 0.;
       if (liquid && layer < .5 && material==0) {
@@ -4318,7 +4327,7 @@ function createShaderProgram(gl, vertex, fragment) {
       }
       return {
         begin() {
-          const tier = hero ? 2 : devicePixelRatio>=2 ? Math.min(1,pacing.tier) : Math.min(2,pacing.tier);
+          const tier = hero || devicePixelRatio>=2 ? 2 : Math.min(2,pacing.tier);
           if (canvas.width !== width || canvas.height !== height || allocatedTier!==tier) allocate(tier);
           if (!ready) return false;
           gl.bindFramebuffer(gl.FRAMEBUFFER,msaa);
@@ -5349,6 +5358,7 @@ function createShaderProgram(gl, vertex, fragment) {
     if(p.slow>=470 && old<3 && !p.lock)p.tier++;
     else if(p.stable>8000 && old>0 && !p.lock)p.tier--;
     if(old!==p.tier){
+      if(hero && !canvas.hidden){p.window=0;p.samples.length=0;return;}
       p.lock=old<p.tier?600:1600;
       p.slow=p.stable=0;
       if(canvas.hidden)software.resize();else resizeBuffer();
@@ -5431,11 +5441,12 @@ function createShaderProgram(gl, vertex, fragment) {
     // portion. This saves multisample memory without upscaling the silhouette.
     const side = bloom.getBoundingClientRect().width;
     if (!side) return;
-    // Hold projection density through docking. Crop only during the eye shot.
+    // One allocation throughout the intro. Crop the eye shot via the viewport.
     if(hero){
-      const full=Math.ceil(Math.min(2304,side*hero.scale*2.42*Math.max(1.5,devicePixelRatio)));
-      const dx=hero.macro?Math.floor(full*.16):0,dy=hero.macro?Math.floor(full*.24):0;
-      const w=full-2*dx,h=full-2*dy,unit=side/full;
+      const projection=Math.ceil(Math.min(2304,side*hero.scale*2.42*Math.max(1.5,devicePixelRatio)));
+      const w=projection-2*Math.floor(projection*.16),h=w;
+      const full=hero.macro?projection:w;
+      const dx=(full-w)/2,dy=dx,unit=side/full;
       Object.assign(canvas.style,{width:w*unit+'px',height:h*unit+'px',
         marginLeft:dx*unit+'px',marginTop:dy*unit+'px',
         transformOrigin:'50% '+(hero.eyeLine*side-dy*unit)+'px'});

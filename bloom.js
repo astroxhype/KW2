@@ -569,7 +569,14 @@ function createShaderProgram(gl, vertex, fragment) {
   let expressionAt = 0;
   let expressionEnd = 0;
   let expressionSide = 0;
-  let nextExpressionAt = 3.6+Math.random()*2.8;
+  let nextExpressionAt = Infinity;
+  let autoEmotesAfter = Infinity;
+  window.addEventListener('openingend',()=>{
+    autoEmotesAfter=performance.now()+20000;
+    nextExpressionAt=elapsed+20+Math.random()*6;
+    idleDone=true;
+    stareAt=Infinity;
+  },{once:true});
   let lastInput = performance.now();
   let lastPointerX = 0;
   let lastPointerY = 0;
@@ -1905,6 +1912,7 @@ function createShaderProgram(gl, vertex, fragment) {
     rainbow=false;escapeShift=0;shake=0;
     if(dj || outro || reduce.matches || flight.active){act=null;stareAt=Infinity;return;}
     if(act && now-act.start>=acts[act.name]*1000) act=null;
+    if(now<autoEmotesAfter){stareAt=Infinity;return;}
     if(!held && !act && now-stareAt>=5000 && idle<9000){
       stareAt=Infinity;idleDone=true;react('shy',now);
     }
@@ -2078,7 +2086,7 @@ function createShaderProgram(gl, vertex, fragment) {
         microY = (Math.random()*2-1)*.025;
         nextMicroAt = t+.35+Math.random()*.55;
       }
-      if (t >= nextExpressionAt && idle >= 2000 && !expressionType) startExpression(t);
+      if (now >= autoEmotesAfter && t >= nextExpressionAt && idle >= 2000 && !expressionType) startExpression(t);
     }
     if (blinkAt === 0) scheduleBlink(0);
     if (!still && t >= blinkAt+(blinkType === 1 ? .475 : blinkType === 2 ? .473 : .39)) {

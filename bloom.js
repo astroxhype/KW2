@@ -1871,7 +1871,7 @@ function createShaderProgram(gl, vertex, fragment) {
       if (t >= nextExpressionAt && idle >= 2000 && !expressionType) startExpression(t);
     }
     if (blinkAt === 0) scheduleBlink(0);
-    if (!still && t >= blinkAt+(blinkType === 1 ? .475 : blinkType === 2 ? .473 : .35)) {
+    if (!still && t >= blinkAt+(blinkType === 1 ? .475 : blinkType === 2 ? .473 : .39)) {
       const previousBlink = blinkAt;
       scheduleBlink(previousBlink);
     }
@@ -1968,7 +1968,7 @@ function createShaderProgram(gl, vertex, fragment) {
     rightOpening += (.035-rightOpening)*sleepBlend;
     pose.openingLeft += (leftOpening-pose.openingLeft)*eyes;
     pose.openingRight += (rightOpening-pose.openingRight)*eyes;
-    const firstScale = blinkType === 2 ? 2.2 : blinkType === 0 ? 1.62 : 1;
+    const firstScale = blinkType === 2 ? 2.2 : blinkType === 0 ? 1.8 : 1;
     let blink = beat(t,blinkAt,blinkAt+.063*firstScale,blinkAt+.083*firstScale,blinkAt+.19*firstScale);
     let rightBlink = beat(t,blinkAt+.017*firstScale,blinkAt+.08*firstScale,blinkAt+.1*firstScale,blinkAt+.215*firstScale);
     if (blinkType === 1) {
@@ -2819,7 +2819,8 @@ function createShaderProgram(gl, vertex, fragment) {
 
     vec3 lenses(vec3 metal, vec2 p, float pixel, bool showHousing, bool throughLens) {
       float side = sign(p.x);
-      float travel = clamp(p.x < 0. ? lids.x : lids.y,0.,1.);
+      float opening = p.x < 0. ? lids.x : lids.y;
+      float travel = smoothstep(.04,.48,opening);
       float aperture = clamp(eyeFx.x,0.,1.);
       float heartbeat = clamp(eyeFx.y,0.,1.);
       vec2 q = vec2(abs(p.x)-.173,p.y-.112);
@@ -2845,8 +2846,7 @@ function createShaderProgram(gl, vertex, fragment) {
         slot += field.xy*eyeFx.z*vec2(.055,.038);
         rippleGlow = smoothstep(.012,.16,length(field.xy)+abs(field.z)*.55)*eyeFx.z;
       }
-      // The fixed projector bank sits behind a separate sliding shutter.
-
+      // Fixed continuous light guide behind the moving cover.
       float corner = throughLens ? .005 : .021;
       vec2 halfSize = throughLens ? vec2(.083*(1.-.22*focus)+corner,.014) :
         vec2(.086*(1.-.22*focus),.031);
@@ -2870,7 +2870,7 @@ function createShaderProgram(gl, vertex, fragment) {
       if(glyph>0.) {
         lens=mix(lens,markDistance(vec2(q.x*side,q.y)),glyph);
       }
-      float energy = smoothstep(.0,.14,travel)*(.92+.65*charge);
+      float energy = smoothstep(.04,.3,opening)*(.92+.65*charge);
       energy *= power*(1.+.38*heartbeat+.24*rippleGlow);
       float glow = exp(-max(lens,0.)*20.)*power*(1.+.58*heartbeat+.28*rippleGlow);
       vec3 core = mix(pigment,vec3(1.),.37-.14*drive.x+.39*charge+.15*focus);
@@ -2880,17 +2880,10 @@ function createShaderProgram(gl, vertex, fragment) {
       vec3 ink=mix(pigment,vec3(.08,1.,.44),glyph*step(2.5,expressionLED.x)*(1.-step(3.5,expressionLED.x)));
       core=mix(core,ink,glyph*.83);
       float lit = 1.-smoothstep(-pixel,pixel,lens);
-      // Three convex projector cups with white dies, chrome rings and a lower light guide.
-      vec2 optic = slot/halfSize;
-      optic.x *= 3.;
-      optic.x -= 2.*clamp(floor((optic.x+1.)*.5),-1.,1.);
-      float radius = length(optic);
-      float aa = clamp(pixel/halfSize.y,.035,.55);
-      float die = 1.-smoothstep(.28-aa,.43+aa,radius);
-      float rim = 1.-smoothstep(.025,.07+aa,abs(radius-.79));
-      float rail = 1.-smoothstep(.035,.09+aa,abs(optic.y+.77));
-      float matrix = mix(.10+1.65*die+rim*(.48-.32*optic.y)+.5*rail,1.,glyph);
-      core = mix(core,vec3(1.),die*(1.-glyph)*.72);
+      float microX = .5+.5*sin(slot.x*610.+sin(slot.y*43.)*.7);
+      float microY = .5+.5*sin(slot.y*760.-vfx.y*1.9);
+      float matrix = mix(.8+.2*microX*microY,1.,glyph*.72);
+      float scanTexture = .955+.045*sin(slot.y*930.-vfx.y*7.);
       float bladeShade = 0.;
       float bladeEdge = 0.;
       if (aperture > .001) {
@@ -2914,8 +2907,8 @@ function createShaderProgram(gl, vertex, fragment) {
       metal = mix(metal,vec3(.006,.008,.012),clamp(bladeShade*.24,0.,.45));
       metal += vec3(.38,.47,.62)*bladeEdge*.16;
       metal += vec3(.55,.75,1.)*lensEdge*energy*.075;
-      metal += ink*glow*energy*(throughLens ? .12+.08*drive.x : .21);
-      metal += core*energy*lit*matrix*(throughLens ? .82+.17*drive.x : 1.);
+      metal += ink*glow*energy*(throughLens ? .18+.12*drive.x : .57);
+      metal += core*energy*lit*matrix*scanTexture*(throughLens ? .82+.17*drive.x : 1.);
       metal += vec3(1.)*band*(throughLens ? 0. : .6)*energy*lit;
       if (eyeFx.w > -.5) {
         float progress = clamp(eyeFx.w,0.,1.);
@@ -2934,20 +2927,32 @@ function createShaderProgram(gl, vertex, fragment) {
           metal += (core+vec3(.55))*tracer;
         }
       }
-      // A cam lowers the outer end first. The lip casts a shadow over the glass.
-      float gap = q.y - mix(-.061,.061,travel) + (.008+.11*q.x)*sin(travel*3.14159);
-      float socket = 1.-smoothstep(-pixel,pixel,housingD);
-      float cover = smoothstep(-pixel,pixel,gap)*socket;
-      float bevel = 1.-smoothstep(.001,.004+pixel,abs(gap-.003));
-      float groove = smoothstep(.001,.003+pixel,abs(gap-.011));
-      float sheen = exp(-abs(gap-.024)*68.)*(.65+.35*cos(q.x*28.+gaze.x));
-      vec3 shutter = vec3(.54,.64,.79)*(.034+.16*sheen)*groove;
-      shutter += bevel*(vec3(.24,.29,.36)+ink*.23*travel);
-      float pin = length(vec2(q.x-.094,q.y-.028));
-      float pivot = 1.-smoothstep(.007,.009+pixel,pin);
-      shutter = mix(shutter,vec3(.05+.34*smoothstep(.004,.007,pin)),pivot);
-      metal *= 1.-.6*socket*exp(-abs(gap)*125.);
-      return mix(metal,throughLens ? vec3(0.) : shutter,cover);
+      // Light escaping the diffuser grazes the lower metal return.
+      float outside = max(lens,0.);
+      float falloff = 1./(1.+outside*outside*1050.);
+      float lower = smoothstep(.012,.061,-q.y);
+      float bounce = exp(-abs(housingD-.004)*128.)*(.12+.63*lower);
+      float glass = exp(-abs(slot.y-.018)*260.)*lit;
+      float spill = (.22*falloff+.28*exp(-outside*94.)+bounce);
+      float outputGain = energy*(1.-glyph)*(throughLens ? .28 : 1.);
+      metal += outputGain*(ink*spill+core*(.19*glass+.15*bounce));
+
+      // The upper flap parks completely behind the brow between closures.
+      if (travel < 1. && housingD < pixel) {
+        float angle = travel*1.5707963;
+        float lip = .056-.114*cos(angle)+.006*sin(angle*2.)*(q.x/.11);
+        float depth = q.y-lip;
+        float mask = smoothstep(-pixel,pixel,depth)*(1.-smoothstep(-pixel,pixel,housingD));
+        float bevel = 1.-smoothstep(.0008,.003+pixel,abs(depth-.003));
+        float arc = depth-.023-.44*q.x*q.x+.012*sin(angle);
+        float reflection = exp(-abs(arc)*84.);
+        float recess = smoothstep(.0,.014,-housingD);
+        vec3 plate = vec3(.45,.54,.66)*(.023+.105*reflection+.026*recess);
+        plate += bevel*(vec3(.14,.17,.21)+ink*.36*energy);
+        metal *= 1.-.65*exp(-abs(depth)*170.)*recess;
+        metal = mix(metal,throughLens ? vec3(0.) : plate,mask);
+      }
+      return metal;
     }
 
     float roundBox(vec2 q, float radius) {
@@ -4461,18 +4466,20 @@ function createShaderProgram(gl, vertex, fragment) {
           v -= .15*u;
           u -= .38*v;
         } else if (Math.abs(u)<.11 && Math.abs(v)<.052) steel = 4*reveal;
-        const open = Math.min(1, Math.max(0, faceState.lids[left ? 0 : 1]));
-        const gap = v + .061 - .122*open + (.008+.11*u)*Math.sin(Math.PI*open);
-        const socket = Math.hypot(Math.max(0, Math.abs(u)-.095), Math.max(0, Math.abs(v)-.036)) < .018;
-        if (socket && gap >= 0) {
-          const lip = 1-ramp(Math.abs(gap-.003),.001,.006);
-          const sheen = Math.exp(-Math.abs(gap-.024)*68)*(.65+.35*Math.cos(u*28+gx));
-          const pin = Math.hypot(u-.094,v-.028);
-          const plate = pin < .009 ? 22+78*ramp(pin,.004,.007) : 11+48*sheen+72*lip;
-          if (!glasses) {
-            pixels[index] = plate*.75*reveal;
-            pixels[index+1] = plate*.86*reveal;
-            pixels[index+2] = plate*reveal;
+        const open = faceState.lids[left ? 0 : 1];
+        const travel = ramp(open,.04,.48);
+        const socket = Math.hypot(Math.max(0,Math.abs(u)-.095),Math.max(0,Math.abs(v)-.036))-.018;
+        if (travel < 1 && socket < 0 && !glasses) {
+          const angle = travel*Math.PI/2;
+          const lip = .056-.114*Math.cos(angle)+.006*Math.sin(2*angle)*u/.11;
+          const depth = v-lip;
+          if (depth >= 0) {
+            const bevel = 1-ramp(Math.abs(depth-.003),.001,.006);
+            const reflection = Math.exp(-84*Math.abs(depth-.023-.44*u*u+.012*Math.sin(angle)));
+            const plate = (12+35*reflection+65*bevel)*reveal;
+            pixels[index] = plate*.76;
+            pixels[index+1] = plate*.86;
+            pixels[index+2] = plate;
             pixels[index+3] = 255;
             return true;
           }
@@ -4520,17 +4527,13 @@ function createShaderProgram(gl, vertex, fragment) {
           dist+=(glyph-dist)*expressionLED[1];
         }
         if (glasses) dist = Math.max(dist,.005-Math.abs(pupilX-.049-.46*pupilY));
-        let energy = faceState.power*Math.min(1,open*3)*(glasses ? .82+.17*drive[0] : 1);
+        let energy = faceState.power*ramp(open,.04,.30)*(glasses ? .82+.17*drive[0] : 1);
         energy *= 1+.38*fx[1]+.24*rippleGlow;
-        const opticX = 3*pupilX/lensWidth;
-        const opticY = pupilY/lensHeight;
-        const radius = Math.hypot(opticX-2*Math.max(-1,Math.min(1,Math.round(opticX/2))),opticY);
-        const die = 1-ramp(radius,.19,.54);
-        const rim = 1-ramp(Math.abs(radius-.79),.025,.18);
-        const rail = 1-ramp(Math.abs(opticY+.77),.035,.18);
-        const projector = .12+1.65*die+rim*(.48-.32*opticY)+.5*rail;
-        energy *= projector+(1-projector)*expressionLED[1];
-        if (socket && gap >= 0) energy = 0;
+        const microX=.5+.5*Math.sin(pupilX*610+Math.sin(pupilY*43)*.7);
+        const microY=.5+.5*Math.sin(pupilY*760-vfx[1]*1.9);
+        const matrixRaw=.8+.2*microX*microY;
+        const matrix=matrixRaw+(1-matrixRaw)*expressionLED[1]*.72;
+        energy *= matrix*(.955+.045*Math.sin(pupilY*930-vfx[1]*7));
         let bladeShade=0,bladeEdge=0;
         if(aperture>0){
           const irisX=pupilX/Math.max(lensWidth+corner,.001),irisY=pupilY/Math.max(lensHeight+corner,.001);
@@ -4570,6 +4573,11 @@ function createShaderProgram(gl, vertex, fragment) {
           }
         }
         light += energy*(1-ramp(dist,0,.006)+.35*(1-ramp(dist,0,.08)));
+        if (!glasses) {
+          const outside = Math.max(0,dist);
+          const bounce = Math.exp(-128*Math.abs(socket-.004))*(.12+.63*ramp(-v,.012,.061));
+          light += energy*(1-expressionLED[1])*(.22/(1+1050*outside*outside)+bounce);
+        }
         white += energy*90*(1-ramp(dist,0,.006));
         if (glasses && Math.abs(dist-.035)<.004) light += faceState.hud[1];
       }

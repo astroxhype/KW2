@@ -4302,7 +4302,7 @@ function createShaderProgram(gl, vertex, fragment) {
       }
       return {
         begin() {
-          const tier = devicePixelRatio>=2 ? Math.min(1,pacing.tier) : Math.min(2,pacing.tier);
+          const tier = hero ? 2 : devicePixelRatio>=2 ? Math.min(1,pacing.tier) : Math.min(2,pacing.tier);
           if (canvas.width !== width || canvas.height !== height || allocatedTier!==tier) allocate(tier);
           if (!ready) return false;
           gl.bindFramebuffer(gl.FRAMEBUFFER,msaa);
@@ -4528,7 +4528,7 @@ function createShaderProgram(gl, vertex, fragment) {
       const density = Math.min(2,Math.max(1.2,devicePixelRatio));
       const budget = [736,640,560,512][pacing.tier];
       const limit = Math.max(budget,Math.min(768,Math.ceil(width)));
-      const size = hero?.macro ? Math.min(1024,Math.ceil(width*hero.scale*2.4)) : Math.min(limit,Math.ceil(width*density));
+      const size = hero ? Math.min(1024,Math.ceil(width*hero.scale*2.4)) : Math.min(limit,Math.ceil(width*density));
       const bounds = getComputedStyle(surface);
       if(size===side && surface.width===Math.round(parseFloat(bounds.width)*side/width) &&
         surface.height===Math.round(parseFloat(bounds.height)*side/width)) return;
@@ -5361,9 +5361,15 @@ function createShaderProgram(gl, vertex, fragment) {
     paint = software.render;
   }
 
+  const introInterval=1000/60;
+  let nextIntroFrame=0;
   function draw(now) {
     frame = null;
     if (document.hidden) return;
+    if(hero && !reduce.matches){
+      if(now+.5<nextIntroFrame){restart();return;}
+      nextIntroFrame=(nextIntroFrame && now-nextIntroFrame<introInterval*.5 ? nextIntroFrame : now)+introInterval;
+    }else nextIntroFrame=0;
     const dt = previous ? Math.max(0,Math.min(250,now-previous)) : 0;
     previous = Math.max(previous,now);
     const started=performance.now();
@@ -5402,10 +5408,10 @@ function createShaderProgram(gl, vertex, fragment) {
     // portion. This saves multisample memory without upscaling the silhouette.
     const side = bloom.getBoundingClientRect().width;
     if (!side) return;
-    // Keep the original square projection. Render only the strip containing both eyes.
-    if(hero?.macro){
+    // Hold projection density through docking. Crop only during the eye shot.
+    if(hero){
       const full=Math.ceil(Math.min(2304,side*hero.scale*2.42*Math.max(1.5,devicePixelRatio)));
-      const dx=Math.floor(full*.16),dy=Math.floor(full*.24);
+      const dx=hero.macro?Math.floor(full*.16):0,dy=hero.macro?Math.floor(full*.24):0;
       const w=full-2*dx,h=full-2*dy,unit=side/full;
       Object.assign(canvas.style,{width:w*unit+'px',height:h*unit+'px',
         marginLeft:dx*unit+'px',marginTop:dy*unit+'px',
@@ -5417,7 +5423,7 @@ function createShaderProgram(gl, vertex, fragment) {
       return;
     }
     // Prefer reducing glow resolution before lowering mesh resolution.
-    const density = Math.min(1200/side,Math.max(1.25,Math.min(devicePixelRatio,[2.5,2.5,2,1.65][pacing.tier])));
+    const density = Math.min(2304/side,Math.max(1.5,devicePixelRatio));
     const size = Math.round(side*density);
     const bounds = getComputedStyle(canvas);
     const width = Math.round(parseFloat(bounds.width)*density);

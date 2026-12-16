@@ -666,7 +666,7 @@ function createShaderProgram(gl, vertex, fragment) {
   const clampFluid=(n,limit)=>Math.max(-limit,Math.min(limit,n));
   // The opening and the text reveal share a clock. A skipped opening goes
   // straight to the interactive pose without queuing a late boot sequence.
-  // Lock, close, reopen, left/right stagger, facets, spin.
+  // Lock, close, reopen, left/right stagger, highlight intensity and travel direction.
   const cues=[
     [1.30,2.14,2.42,.17,6,1],[1.60,2.27,2.50,0,9,.48],
     [1.12,2.04,2.39,-.18,4,-.78],[.91,1.82,2.23,.23,2,1.5],
@@ -3012,7 +3012,7 @@ function createShaderProgram(gl, vertex, fragment) {
       float side = sign(p.x);
       float opening = p.x < 0. ? lids.x : lids.y;
       float travel = opening;
-      float aperture = clamp(eyeFx.x,0.,1.);
+      float aperture = 0.;
       float heartbeat = clamp(eyeFx.y,0.,1.);
       vec2 q = vec2(abs(p.x)-.173,p.y-.112);
       q.y -= q.x*(.19+.14*charge);
@@ -3093,28 +3093,7 @@ function createShaderProgram(gl, vertex, fragment) {
       float microY = .5+.5*sin(slot.y*760.-vfx.y*1.9);
       float matrix = mix(.8+.2*microX*microY,1.,glyph*.72);
       float scanTexture = .955+.045*sin(slot.y*930.-vfx.y*7.);
-      float bladeShade = 0.;
-      float bladeEdge = 0.;
-      if (aperture > .001) {
-        vec2 irisScale = max(halfSize+corner,vec2(.001));
-        vec2 iris = slot/irisScale;
-        float radial = length(iris);
-        float spin = aperture*.82+.025*aperture*sin(vfx.y*1.3);
-        for (int bladeIndex=0; bladeIndex<6; bladeIndex++) {
-          float bladeAngle = float(bladeIndex)*1.0471976+spin;
-          vec2 bladeNormal = vec2(cos(bladeAngle),sin(bladeAngle));
-          float cover = dot(iris,bladeNormal)-(.86-.38*aperture);
-          float blade = smoothstep(-.03,.035,cover)*smoothstep(.55,1.12,radial);
-          bladeShade = max(bladeShade,blade);
-          bladeEdge = max(bladeEdge,(1.-smoothstep(.0,.035,abs(cover)))*smoothstep(.42,1.02,radial));
-        }
-        bladeShade *= aperture*lit;
-        bladeEdge *= aperture*lit;
-      }
-      energy *= 1.-.18*bladeShade;
       float lensEdge = exp(-abs(lens)*95.);
-      metal = mix(metal,vec3(.006,.008,.012),clamp(bladeShade*.24,0.,.45));
-      metal += vec3(.38,.47,.62)*bladeEdge*.16;
       metal += vec3(.55,.75,1.)*lensEdge*energy*.075;
       metal += ink*glow*energy*(throughLens ? .14+.12*drive.x : .29);
       metal += core*energy*lit*matrix*scanTexture*(throughLens ? .82+.17*drive.x : 1.);
@@ -3148,23 +3127,26 @@ function createShaderProgram(gl, vertex, fragment) {
       float outputGain = energy*(1.-glyph)*(throughLens ? .28 : 1.);
       metal += outputGain*(ink*spill+core*(.19*glass+.15*bounce));
 
-      // Split reflections follow the strip perimeter, converging at focus.
-      if (lensMotor.x>.001 && !throughLens && housingD<0. && glyph<.01 && opening>.02) {
-        float pullIn = lensMotor.y;
-        float splitGap = mix(.013,.003,pullIn);
-        float lineWidth = max(.78*pixel,mix(.0032,.0012,pullIn));
-        vec2 spindle = slot/max(halfSize,vec2(.001));
-        float azimuth = atan(spindle.y,spindle.x+.00001);
-        float phaseA = azimuth-1.21*facetDrive.y;
-        float phaseB = azimuth+.87*facetDrive.y;
-        float facets = smoothstep(-.28,.44,cos(facetDrive.x*phaseA));
-        float caustic = pow(abs(cos(phaseB-.52)),12.);
-        float outerArc = bell(lens-splitGap,lineWidth)*facets;
-        float innerArc = bell(lens+splitGap*.68,lineWidth)*caustic;
-        float catchLight = bell(lens-.002,lineWidth*1.6)*lensMotor.z;
-        float gate = lensMotor.x*energy*smoothstep(0.,.005,-housingD);
-        metal += gate*(mix(ink,vec3(.72,.91,1.),.44)*outerArc*.57+
-          vec3(.85,.95,1.)*(innerArc*.64+catchLight*(.17+.53*caustic)));
+      // Twin linear reflections travel along the slanted light guide.
+      if(lensMotor.x>.001 && !throughLens && housingD<0. && glyph<.01 && opening>.02){
+        float k=lensMotor.y;
+        float u=slot.x/halfSize.x;
+        float v=slot.y/halfSize.y;
+        float aim=facetDrive.y*(.87-1.06*k);
+        float shear=u-.095*v;
+        float railWidth=max(pixel*1.1,mix(.004,.0016,k));
+        float upper=bell(lens+.003,railWidth)*smoothstep(.16,.85,v);
+        float lowerRail=bell(lens+.002,railWidth)*smoothstep(.15,.8,-v);
+        float lead=bell(shear-aim,.36);
+        float echo=bell(shear+aim,.48);
+        float seam=bell(v,.065+pixel/halfSize.y)*lit;
+        float sheen=bell(shear-aim,.095)*lit;
+        float weight=lensMotor.x*energy*smoothstep(0.,.005,-housingD);
+        vec3 silver=mix(ink,vec3(1.),.74);
+        metal*=1.-.22*min(weight,1.)*lit*smoothstep(.22,.94,abs(v));
+        metal+=weight*(silver*(upper*(.16+.81*lead)+lowerRail*(.12+.64*echo)+.35*sheen)
+          +ink*.38*bell(lens-.003,railWidth)*lead
+          +silver*seam*(.13+facetDrive.x*lensMotor.z));
       }
 
       // The upper flap parks completely behind the brow between closures.
@@ -4389,7 +4371,7 @@ function createShaderProgram(gl, vertex, fragment) {
       const lockLens = introLens ? (eyeTime<2.2 ? ramp(eyeTime,.62,1.34) : ramp(eyeTime,2.36,2.73)) : driveLens;
       const snapLens = introLens ? beat(eyeTime,1.22,1.34,1.37,1.59)+beat(eyeTime,2.64,2.73,2.79,3.04) : 0;
       const motif=cues[openingID];
-      gl.uniform2f(u.facetDrive,introLens?motif[4]:6,introLens?motif[5]*(lockLens+.42*eyeTime):lockLens);
+      gl.uniform2f(u.facetDrive,introLens?.38+.035*motif[4]:.6,introLens?Math.sign(motif[5]):1);
       gl.uniform3f(u.lensMotor,reduce.matches?0:driveLens,lockLens,snapLens);
       gl.uniform2f(u.lids,1-shutter[0],1-shutter[1]);
       gl.uniform2fv(u.gaze,faceState.gaze);
@@ -4900,7 +4882,7 @@ function createShaderProgram(gl, vertex, fragment) {
         const gx = faceState.gaze[0], gy = faceState.gaze[1];
         const left = x < 0;
         const fx = faceState.fx;
-        const aperture = fx[0];
+        const aperture = 0;
         let u = Math.abs(x-gx*(glasses ? .019 : .039))-.173;
         let v = y-gy*(glasses ? .024 : .037)-.112-u*(.19+.14*faceState.charge);
         if(expressionLED[0]===5)v+=u*(.19+.14*faceState.charge)*expressionLED[2];

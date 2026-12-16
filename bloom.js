@@ -479,7 +479,8 @@ function createShaderProgram(gl, vertex, fragment) {
     dj = previous ? null : {modeIndex, shadesOn, start:now, untilToss:1+Math.floor(Math.random()*3)};
     deck.hidden = !dj;
     bloom.classList.toggle('performing',Boolean(dj));
-    if (software && canvas.hidden) software.resize();
+    if (canvas.hidden && software) software.resize();
+    else if (gl) resizeBuffer();
     surprise.setAttribute('aria-pressed',String(!!dj));
     if (dj) player.src = player.dataset.src;
     else {
@@ -2298,9 +2299,9 @@ function createShaderProgram(gl, vertex, fragment) {
   }
   function mesh(compact=false) {
     const petals = 8;
-    const segments = compact?22:40;
+    const segments = compact?26:40;
     const slices = petals * segments;
-    const rings = compact?36:64;
+    const rings = compact?42:64;
     const vertices = new Float32Array((rings+1) * slices * 6);
     const indices = new Uint16Array(rings * slices * 6);
     const patch = [];
@@ -2914,7 +2915,7 @@ function createShaderProgram(gl, vertex, fragment) {
     vec3 lenses(vec3 metal, vec2 p, float pixel, bool showHousing, bool throughLens) {
       float side = sign(p.x);
       float opening = p.x < 0. ? lids.x : lids.y;
-      float travel = smoothstep(.04,.48,opening);
+      float travel = opening;
       float aperture = clamp(eyeFx.x,0.,1.);
       float heartbeat = clamp(eyeFx.y,0.,1.);
       vec2 q = vec2(abs(p.x)-.173,p.y-.112);
@@ -2934,6 +2935,19 @@ function createShaderProgram(gl, vertex, fragment) {
         metal = mix(metal,vec3(.012,.014,.019),1.-smoothstep(-pixel,pixel,housingD));
       }
       vec2 slot = q - vec2(side*.029*gaze.x,.016*gaze.y)*(throughLens ? .5 : 1.);
+      float coverGlint = 0.;
+      float transmission = 1.;
+      if (!throughLens && housingD < .006) {
+        vec3 surfaceNormal = normalize(vec3(q*vec2(2.32,9.07),1.));
+        vec3 viewDir = vec3(rotation[0].z*side,rotation[1].z,rotation[2].z);
+        vec3 reflected = reflect(-viewDir,surfaceNormal);
+        slot += .012*refract(-viewDir,surfaceNormal,1./1.49).xy;
+        float fresnel = .039+.961*pow(1.-clamp(dot(viewDir,surfaceNormal),0.,1.),5.);
+        float windowLight = bell(reflected.y+.26*reflected.x-.39,.085)*bell(reflected.x,.64);
+        float streak = bell(reflected.x-.46*cos(vfx.y*.36),.046)*bell(reflected.y-.18,.36);
+        coverGlint = fresnel*(.11+2.43*windowLight+1.76*streak);
+        transmission = 1.-fresnel;
+      }
       float rippleGlow = 0.;
       if (liquid && eyeFx.z > .001) {
         vec3 field = texture(waves,.5+p*(${gridScale}./${grid}.)).xyz-128./255.;
@@ -2964,7 +2978,7 @@ function createShaderProgram(gl, vertex, fragment) {
       if(glyph>0.) {
         lens=mix(lens,markDistance(vec2(q.x*side,q.y)),glyph);
       }
-      float energy = smoothstep(.04,.3,opening)*(.92+.65*charge);
+      float energy = transmission*smoothstep(.01,.46,opening)*(.92+.65*charge);
       energy *= power*(1.+.38*heartbeat+.24*rippleGlow);
       float glow = exp(-max(lens,0.)*20.)*power*(1.+.58*heartbeat+.28*rippleGlow);
       vec3 core = mix(pigment,vec3(1.),.37-.14*drive.x+.39*charge+.15*focus);
@@ -3001,7 +3015,7 @@ function createShaderProgram(gl, vertex, fragment) {
       metal = mix(metal,vec3(.006,.008,.012),clamp(bladeShade*.24,0.,.45));
       metal += vec3(.38,.47,.62)*bladeEdge*.16;
       metal += vec3(.55,.75,1.)*lensEdge*energy*.075;
-      metal += ink*glow*energy*(throughLens ? .18+.12*drive.x : .57);
+      metal += ink*glow*energy*(throughLens ? .14+.12*drive.x : .29);
       metal += core*energy*lit*matrix*scanTexture*(throughLens ? .82+.17*drive.x : 1.);
       metal += vec3(1.)*band*(throughLens ? 0. : .6)*energy*lit;
       if (eyeFx.w > -.5) {
@@ -3027,14 +3041,16 @@ function createShaderProgram(gl, vertex, fragment) {
       float lower = smoothstep(.012,.061,-q.y);
       float bounce = exp(-abs(housingD-.004)*128.)*(.12+.63*lower);
       float glass = exp(-abs(slot.y-.018)*260.)*lit;
-      float spill = (.22*falloff+.28*exp(-outside*94.)+bounce);
+      float spill = .16*falloff+.12*exp(-outside*94.)+.34*bounce;
+      float reflector = bell(lens-.009,.005)*smoothstep(-.01,.034,-slot.y);
+      metal += vec3(coverGlint*shellReveal)+core*energy*.23*reflector;
       float outputGain = energy*(1.-glyph)*(throughLens ? .28 : 1.);
       metal += outputGain*(ink*spill+core*(.19*glass+.15*bounce));
 
       // The upper flap parks completely behind the brow between closures.
       if (travel < 1. && housingD < pixel) {
         float angle = travel*1.5707963;
-        float lip = .056-.114*cos(angle)+.006*sin(angle*2.)*(q.x/.11);
+        float lip = .058-.116*cos(angle)+.046*sin(angle*2.)*q.x;
         float depth = q.y-lip;
         float mask = smoothstep(-pixel,pixel,depth)*(1.-smoothstep(-pixel,pixel,housingD));
         float bevel = 1.-smoothstep(.0008,.003+pixel,abs(depth-.003));
@@ -3476,8 +3492,7 @@ function createShaderProgram(gl, vertex, fragment) {
           edgeA*bell(gap-.061,.014)*(.34+rim)+
           edgeB*bell(gap+.086,.023)*(.31+rim);
       }
-      if (local.z > .21) {
-
+      if (local.z > .21 && abs(local.x)<.52 && abs(local.y-.112)<.35) {
         vec3 eyes = lenses(base,local.xy-gaze*vec2(.039,.037),pixel,true,false);
         base = mix(eyes,base,shadow*smoothstep(.6,.98,visor));
       }
@@ -4028,19 +4043,27 @@ function createShaderProgram(gl, vertex, fragment) {
         uniform sampler2D bloom;
         uniform sampler2D flare;
         uniform sampler2D shafts;
-        uniform vec4 strength;
+        uniform vec3 strength;
+        uniform vec3 rhythm;
         uniform vec3 tint;
         uniform vec2 focus;
         void main() {
           vec2 d = uv-focus;
-          vec2 shift = d*dot(d,d)*strength.w;
           vec4 base = texture(source,uv);
-          base.rgb = safe(vec3(texture(source,uv+shift).r,base.g,texture(source,uv-shift).b));
+          base.rgb = safe(base.rgb);
           base.a = isnan(base.a) ? 0. : clamp(base.a,0.,1.);
           float edge = smoothstep(0.,.16,uv.x)*smoothstep(0.,.16,1.-uv.y);
           vec3 glow = texture(bloom,uv).rgb*strength.x
             + texture(flare,uv).rgb*strength.y*mix(vec3(.55,.78,1.),tint,.5)
             + texture(shafts,uv).rgb*strength.z*mix(tint,vec3(1.),.25);
+          if (rhythm.x>0. && base.a<1.) {
+            vec2 axis = vec2(cos(rhythm.y),sin(rhythm.y));
+            vec2 beam = abs(vec2(dot(axis,d),dot(vec2(-axis.y,axis.x),d)));
+            float spread = min(beam.x,beam.y)/max(.01,max(beam.x,beam.y));
+            float fade = 1.-smoothstep(.32,.58,length(d));
+            glow += mix(tint,vec3(.36,.62,1.),step(beam.y,beam.x))*
+              exp(-spread*spread*46.)*fade*(1.-base.a)*(.14+.24*rhythm.z);
+          }
           vec3 c = base.rgb+safe(glow)*edge;
           c = mix(c,.78+.22*(1.-exp(-(c-.78)/.22)),step(.78,c));
           color = vec4(c,max(base.a,min(1.,peak(c))));
@@ -4062,7 +4085,7 @@ function createShaderProgram(gl, vertex, fragment) {
         owned.push(t,fb);
         return {t,fb,w,h};
       }
-      function allocate() {
+      function allocate(tier) {
         for (const item of owned.splice(0)) {
           if (item instanceof WebGLTexture) gl.deleteTexture(item);
           else if (item instanceof WebGLRenderbuffer) gl.deleteRenderbuffer(item);
@@ -4070,20 +4093,21 @@ function createShaderProgram(gl, vertex, fragment) {
         }
         width = canvas.width;
         height = canvas.height;
-        allocatedTier=pacing.tier;
-        samples=allocatedTier>=2?0:msaaCount;
-        msaa = gl.createFramebuffer();
+        allocatedTier=tier;
+        samples=allocatedTier>=2 || devicePixelRatio>=2 ? 0 : msaaCount;
+        scene = target(width,height);
+        ready = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+        msaa = samples ? gl.createFramebuffer() : scene.fb;
+        if (samples) owned.push(msaa);
         gl.bindFramebuffer(gl.FRAMEBUFFER,msaa);
         for (const [attachment, store] of [[gl.COLOR_ATTACHMENT0,format],[gl.DEPTH_ATTACHMENT,gl.DEPTH_COMPONENT24]]) {
+          if (!samples && attachment===gl.COLOR_ATTACHMENT0) continue;
           const buffer = gl.createRenderbuffer();
           gl.bindRenderbuffer(gl.RENDERBUFFER,buffer);
           gl.renderbufferStorageMultisample(gl.RENDERBUFFER,samples,store,width,height);
           gl.framebufferRenderbuffer(gl.FRAMEBUFFER,attachment,gl.RENDERBUFFER,buffer);
           owned.push(buffer);
         }
-        owned.push(msaa);
-        ready = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-        scene = target(width,height);
         ready = ready && gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
         const level = shift => target(Math.max(1,width>>shift),Math.max(1,height>>shift));
         const start=allocatedTier>=1?2:1;
@@ -4113,16 +4137,21 @@ function createShaderProgram(gl, vertex, fragment) {
       }
       return {
         begin() {
-          if (canvas.width !== width || canvas.height !== height || allocatedTier!==pacing.tier) allocate();
+          const tier = devicePixelRatio>=2 ? Math.min(1,pacing.tier) : Math.min(2,pacing.tier);
+          if (canvas.width !== width || canvas.height !== height || allocatedTier!==tier) allocate(tier);
           if (!ready) return false;
           gl.bindFramebuffer(gl.FRAMEBUFFER,msaa);
           return true;
         },
         finish(focus, tint, flare) {
-          gl.bindFramebuffer(gl.READ_FRAMEBUFFER,msaa);
-          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,scene.fb);
-          gl.blitFramebuffer(0,0,width,height,0,0,width,height,gl.COLOR_BUFFER_BIT,gl.NEAREST);
-          gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER,[gl.COLOR_ATTACHMENT0,gl.DEPTH_ATTACHMENT]);
+          if (samples) {
+            gl.bindFramebuffer(gl.READ_FRAMEBUFFER,msaa);
+            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,scene.fb);
+            gl.blitFramebuffer(0,0,width,height,0,0,width,height,gl.COLOR_BUFFER_BIT,gl.NEAREST);
+            gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER,[gl.COLOR_ATTACHMENT0,gl.DEPTH_ATTACHMENT]);
+          } else {
+            gl.invalidateFramebuffer(gl.FRAMEBUFFER,[gl.DEPTH_ATTACHMENT]);
+          }
           gl.disable(gl.DEPTH_TEST);
           gl.disable(gl.BLEND);
           gl.bindVertexArray(null);
@@ -4130,14 +4159,12 @@ function createShaderProgram(gl, vertex, fragment) {
           pass(prefilter,d[0],{source:scene},{threshold:.56});
           for (let i = 1; i < d.length; i++) pass(down,d[i],{source:d[i-1]});
           for (let i = u.length-1; i >= 0; i--) pass(up,u[i],{source:i === u.length-1 ? d[i+1] : u[i+1],base:d[i]});
-          if(allocatedTier<3){
           pass(streak,chain.streak[0],{source:d[1]},{stride:1.6,isolate:1});
           pass(streak,chain.streak[1],{source:chain.streak[0]},{stride:7,isolate:0});
           pass(rays,chain.rays,{source:d[1]},{focus});
-          }
-          const simple=allocatedTier===3;
-          pass(composite,null,{source:scene,bloom:u[0],flare:simple?d[1]:chain.streak[1],shafts:simple?d[2]:chain.rays},
-            {strength:[.19,simple?.14:2.*flare,simple?.06:.36*flare,.035],tint,focus});
+          pass(composite,null,{source:scene,bloom:u[0],flare:chain.streak[1],shafts:chain.rays},
+            {strength:[.135,1.1*flare,.27*flare],
+              rhythm:[Number(!!dj && !reduce.matches),beats*.095+.41*Math.sin(elapsed*.95),bounce],tint,focus});
           gl.activeTexture(gl.TEXTURE0);
           gl.enable(gl.DEPTH_TEST);
         }
@@ -4176,7 +4203,7 @@ function createShaderProgram(gl, vertex, fragment) {
       gl.uniform3fv(u.palms,palms);
       gl.uniform4fv(u.expressionLED,expressionLED);
       gl.uniform4fv(u.eyeFx,faceState.fx);
-      gl.uniform2fv(u.lids,faceState.lids);
+      gl.uniform2f(u.lids,1-shutter[0],1-shutter[1]);
       gl.uniform2fv(u.gaze,faceState.gaze);
       gl.uniform1f(u.charge,faceState.charge);
       gl.uniform1f(u.focus,faceState.focus);
@@ -4225,12 +4252,36 @@ function createShaderProgram(gl, vertex, fragment) {
 
   // WebGL can be disabled or its context can be lost. Rasterize the same
   // triangles on the CPU, with a depth buffer for the shell and visor.
+  const shutter = [0,0], flapVelocity = [0,0];
+  // Damped hinge with magnetic pull near the closed stop.
+  function moveFlaps(dt) {
+    for (let i=0;i<2;i++) {
+      const target = 1-ramp(faceState.lids[i],.035,.48);
+      if (reduce.matches || !paintedAt) {
+        shutter[i] = target;
+        flapVelocity[i] = 0;
+        continue;
+      }
+      for (let left=dt;left>0;left-=5) {
+        const step = Math.min(5,left)/1000;
+        const strength = target > shutter[i] ? 94 : 72;
+        const pull = target>.96 && shutter[i]>.72 ? 280 : 0;
+        flapVelocity[i] += step*((target-shutter[i])*strength*strength-1.5*strength*flapVelocity[i]+pull);
+        shutter[i] += flapVelocity[i]*step;
+        if (shutter[i] <= 0 || shutter[i] >= 1) {
+          shutter[i] = Math.min(1,Math.max(0,shutter[i]));
+          flapVelocity[i] = 0;
+        }
+      }
+    }
+  }
+
   function softwareRenderer(surface) {
     const context = surface.getContext('2d',{willReadFrequently:true});
     const shell = mesh(true);
     const shield = shadesMesh();
     const projected = new Float32Array(shell.vertices.length);
-    let image, depth, radiance, side;
+    let image, depth, radiance, side, samples;
     // Keep LED highlights above display white until the final exposure pass.
     const exposure = new Uint8ClampedArray(4096);
     for (let i=0;i<exposure.length;i++) {
@@ -4286,34 +4337,15 @@ function createShaderProgram(gl, vertex, fragment) {
       }
     }
 
-    const shutter = [0,0], velocity = [0,0];
-    // Damped hinge with magnetic pull near the closed stop.
-    function moveFlaps(dt) {
-      for (let i=0;i<2;i++) {
-        const target = 1-ramp(faceState.lids[i],.035,.48);
-        if (reduce.matches || !paintedAt) {
-          shutter[i] = target;
-          velocity[i] = 0;
-          continue;
-        }
-        for (let left=dt;left>0;left-=5) {
-          const step = Math.min(5,left)/1000;
-          const strength = target > shutter[i] ? 94 : 72;
-          const pull = target>.96 && shutter[i]>.72 ? 280 : 0;
-          velocity[i] += step*((target-shutter[i])*strength*strength-1.5*strength*velocity[i]+pull);
-          shutter[i] += velocity[i]*step;
-          if (shutter[i] <= 0 || shutter[i] >= 1) {
-            shutter[i] = Math.min(1,Math.max(0,shutter[i]));
-            velocity[i] = 0;
-          }
-        }
-      }
-    }
-
     function resize() {
       const width = bloom.getBoundingClientRect().width;
       if (!width) return;
-      const size=Math.min([448,352,288,224][pacing.tier],Math.round(width*Math.min(1.5,devicePixelRatio)));
+      // Keep at least one sample per CSS pixel at normal display sizes.
+      // Reserve extra detail for the opening close-up and high-density phones.
+      const density = Math.min(2,Math.max(1.2,devicePixelRatio));
+      const budget = [736,640,560,512][pacing.tier];
+      const limit = Math.max(budget,Math.min(768,Math.ceil(width)));
+      const size = Math.min(limit,Math.ceil(width*density));
       const bounds = getComputedStyle(surface);
       if(size===side && surface.width===Math.round(parseFloat(bounds.width)*side/width) &&
         surface.height===Math.round(parseFloat(bounds.height)*side/width)) return;
@@ -4322,6 +4354,7 @@ function createShaderProgram(gl, vertex, fragment) {
       surface.height = Math.round(parseFloat(bounds.height)*side/width);
       image = context.createImageData(surface.width,surface.height);
       radiance = new Float32Array(image.data.length);
+      samples = new Uint8Array(surface.width*surface.height);
       depth = new Float32Array(surface.width*surface.height);
     }
 
@@ -4858,11 +4891,22 @@ function createShaderProgram(gl, vertex, fragment) {
             if (depth[index] >= z) continue;
             const localX = u*vertices[a]+v*vertices[b]+w*vertices[c];
             const localY = u*vertices[a+1]+v*vertices[b+1]+w*vertices[c+1];
+            // Retain full-resolution depth and silhouettes. Shade the face,
+            // visor and tiny moving parts directly, sampling broad panels on a grid.
+            const detailed = glasses || (front && Math.abs(localX)<.375 && localY>-.04 && localY<.27);
+            if (!detailed && ((x|y)&1)) {
+              depth[index] = z;
+              samples[index] = 1;
+              continue;
+            }
             const localZ = u*vertices[a+2]+v*vertices[b+2]+w*vertices[c+2];
             const nx = u*p[a+3]+v*p[b+3]+w*p[c+3];
             const ny = u*p[a+4]+v*p[b+4]+w*p[c+4];
             const nz = u*p[a+5]+v*p[b+5]+w*p[c+5];
-            if (shade(index*4,localX,localY,localZ,nx,ny,nz,front,glasses,part)) depth[index] = z;
+            if (shade(index*4,localX,localY,localZ,nx,ny,nz,front,glasses,part)) {
+              depth[index] = z;
+              samples[index] = 2;
+            }
           }
         }
       }
@@ -4891,16 +4935,16 @@ function createShaderProgram(gl, vertex, fragment) {
       const data = sample.data;
       for (let i=0;i<data.length;i+=4) {
         const peak = Math.max(data[i],data[i+1],data[i+2]);
-        data[i+3] *= ramp(peak,115,244);
+        data[i+3] *= ramp(peak,164,250);
       }
       haze.putImageData(sample,0,0);
       context.save();
       context.globalCompositeOperation = 'lighter';
-      context.globalAlpha = .14+.10*bass;
+      context.globalAlpha = .075+.06*bass;
       context.drawImage(glow,0,0,width,height);
       veil.clearRect(0,0,diffuse.width,diffuse.height);
       veil.drawImage(glow,0,0,diffuse.width,diffuse.height);
-      context.globalAlpha = .33+.14*bass;
+      context.globalAlpha = .18+.08*bass;
       context.drawImage(diffuse,0,0,width,height);
       context.globalAlpha = 1;
       const cx = side*.5*(1+faceState.offset[0]);
@@ -4950,16 +4994,41 @@ function createShaderProgram(gl, vertex, fragment) {
       if (!image) return;
       sweepX = Math.cos(elapsed*.36+faceState.tilt[0]+(dj ? .43*beats : 0));
       sweepY = Math.sin(elapsed*.36+faceState.tilt[0]+(dj ? .43*beats : 0));
-      moveFlaps(Math.min(100,Math.max(0,previous-paintedAt)));
-      radiance.fill(0);
+      samples.fill(0);
       depth.fill(-Infinity);
       prepareLighting();
       rasterize(shell,false);
       if (shadeAlpha > 0 && !flight.active) rasterize(shield,true);
       const buffer = image.data;
-      for (let i=0;i<buffer.length;i+=4) {
-        buffer[i+3] = radiance[i+3];
-        if (!buffer[i+3]) continue;
+      const width = image.width;
+      for (let p=0;p<samples.length;p++) {
+        const i = p*4;
+        if (!samples[p]) {
+          buffer[i+3] = 0;
+          continue;
+        }
+        if (samples[p]===1) {
+          // Reconstruct only from this frame, excluding background and far surfaces.
+          const x = p%width;
+          const y = Math.floor(p/width);
+          const dx = x&1, dy = (y&1)*width;
+          const right = x+dx<width ? dx : -dx;
+          const a = p-dy-dx, b = p-dy+right, c = p+dy-dx, d = p+dy+right;
+          const wa = samples[a]===2 ? 1/(.015+Math.abs(depth[p]-depth[a])) : 0;
+          const wb = samples[b]===2 ? 1/(.015+Math.abs(depth[p]-depth[b])) : 0;
+          const wc = samples[c]===2 ? 1/(.015+Math.abs(depth[p]-depth[c])) : 0;
+          const wd = samples[d]===2 ? 1/(.015+Math.abs(depth[p]-depth[d])) : 0;
+          const sum = wa+wb+wc+wd;
+          if (!sum) {
+            buffer[i+3] = 0;
+            continue;
+          }
+          for (let ch=0;ch<3;ch++) {
+            radiance[i+ch] = ((wa ? wa*radiance[4*a+ch] : 0)+(wb ? wb*radiance[4*b+ch] : 0)+
+              (wc ? wc*radiance[4*c+ch] : 0)+(wd ? wd*radiance[4*d+ch] : 0))/sum;
+          }
+        }
+        buffer[i+3] = 255;
         for (let c=i;c<i+3;c++) buffer[c] = exposure[Math.max(0,Math.min(4095,radiance[c]|0))];
       }
       context.putImageData(image,0,0);
@@ -5025,10 +5094,10 @@ function createShaderProgram(gl, vertex, fragment) {
   const pacing={tier:0,interval:1000/60,samples:[],stable:0,slow:0,window:0,cost:0,lock:0};
   function tuneFrames(dt){
     const p=pacing;
-    if(!dt || reduce.matches || document.hidden || dt>200)return;
+    if(!dt || reduce.matches || document.hidden)return;
     p.window+=dt;
     p.samples.push(dt);
-    if(p.window<480 || p.samples.length<8)return;
+    if(p.window<480 || p.samples.length<4)return;
     const samples=p.samples.sort((a,b)=>a-b);
     const low=samples[Math.floor(samples.length*.12)],mid=samples[samples.length>>1];
     if(low>=2.5)p.interval=Math.min(p.interval,low);
@@ -5091,6 +5160,7 @@ function createShaderProgram(gl, vertex, fragment) {
       applyImpactImpulse();
     }
     const paintDelta=paintedAt?Math.min(100,Math.max(0,now-paintedAt)):16;
+    moveFlaps(paintDelta);
     updateLighting(now,paintDelta);
     updateActuators(now,paintDelta);
     updateCoolant(paintDelta);
@@ -5108,7 +5178,8 @@ function createShaderProgram(gl, vertex, fragment) {
     // portion. This saves multisample memory without upscaling the silhouette.
     const side = bloom.getBoundingClientRect().width;
     if (!side) return;
-    const density=Math.min(2.05,Math.max(1.15,devicePixelRatio),1120/side)*[1,.88,.73,.6][pacing.tier];
+    // Prefer reducing glow resolution before lowering mesh resolution.
+    const density = Math.min(1200/side,Math.max(1.25,Math.min(devicePixelRatio,[2.5,2.5,2,1.65][pacing.tier])));
     const size = Math.round(side*density);
     const bounds = getComputedStyle(canvas);
     const width = Math.round(parseFloat(bounds.width)*density);
@@ -5125,7 +5196,18 @@ function createShaderProgram(gl, vertex, fragment) {
   }
 
   function startRenderer() {
-    useSoftware();
+    try {
+      gl = canvas.getContext('webgl2',{alpha:true,antialias:false,powerPreference:'high-performance'});
+      if (gl && !gl.isContextLost()) {
+        paint = renderer();
+        canvas.hidden = false;
+        if (softwareCanvas) softwareCanvas.hidden = true;
+        resizeBuffer();
+      } else useSoftware();
+    } catch (error) {
+      console.warn('Using CPU renderer',error);
+      useSoftware();
+    }
     previous = 0;
     resetPacing();
     restart();

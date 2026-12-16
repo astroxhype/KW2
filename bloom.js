@@ -3047,7 +3047,7 @@ function createShaderProgram(gl, vertex, fragment) {
 
     vec3 lenses(vec3 metal, vec2 p, float pixel, bool showHousing, bool throughLens) {
       float side = sign(p.x);
-      float opening = p.x < 0. ? lids.x : lids.y;
+      float opening = mix(lids.x,lids.y,smoothstep(-.038,.038,p.x));
       float travel = opening;
       float aperture = 0.;
       float heartbeat = clamp(eyeFx.y,0.,1.);
@@ -3189,16 +3189,42 @@ function createShaderProgram(gl, vertex, fragment) {
       // The upper flap parks completely behind the brow between closures.
       if (travel < 1. && housingD < pixel) {
         float angle = travel*1.5707963;
-        float lip = .058-.116*cos(angle)+.046*sin(angle*2.)*q.x;
+        // A cam carries the leading shoe along the curved socket.
+        float cam=sin(angle*2.);
+        float lip=.058-.116*cos(angle)+cam*(.055*q.x+.48*q.x*q.x-.002);
+
         float depth = q.y-lip;
         float mask = smoothstep(-pixel,pixel,depth)*(1.-smoothstep(-pixel,pixel,housingD));
-        float bevel = 1.-smoothstep(.0008,.003+pixel,abs(depth-.003));
-        float arc = depth-.023-.44*q.x*q.x+.012*sin(angle);
-        float reflection = exp(-abs(arc)*84.);
-        float recess = smoothstep(.0,.014,-housingD);
-        vec3 plate = vec3(.45,.54,.66)*(.023+.105*reflection+.026*recess);
-        plate += bevel*(vec3(.14,.17,.21)+ink*.36*energy);
-        metal *= 1.-.65*exp(-abs(depth)*170.)*recess;
+        float aa=max(.00055,pixel);
+        float seat=smoothstep(0.,.011,-housingD);
+        float shoulder=smoothstep(.062,.096,abs(q.x));
+        float crown=.49*q.x*q.x+.003*shoulder;
+        // Each backing leaf stops at its own extension limit.
+        float seamA=lip+.038+crown;
+        float seamB=mix(.066,.021,cos(angle))+.5*crown;
+        float a=q.y-seamA, b=q.y-max(seamA+.014,seamB);
+        float leaf=smoothstep(-aa,aa,a)+smoothstep(-aa,aa,b);
+        float join=min(abs(a),abs(b));
+        float kerf=1.-smoothstep(.0006,.0016+aa,join);
+        float polish=bell(min(abs(a-.0036),abs(b-.0036)),.0012+aa);
+        float track=smoothstep(.086,.095,abs(q.x));
+        float runner=bell(abs(q.x)-.093,.0014+aa);
+        float edge=bell(depth-.003,.0016+aa);
+        float gasket=bell(depth-.009,.0018+aa);
+        float tiltView=side*rotation[0].z;
+        float arc=depth-.022-crown+.014*sin(angle)-leaf*.034+.018*rotation[1].z;
+        float reflection=bell(arc,.012)*(.46+.54*bell(q.x+.11*tiltView,.076));
+        float grain=sin((depth-crown)*1140.)*(1.-smoothstep(.001,.003,aa));
+        float satin=(.068+.19*reflection+.009*grain)*(1.-.14*leaf);
+        vec3 steelHue=vec3(.65,.76,.91);
+        vec3 plate=steelHue*(satin*(1.-.72*kerf)+.13*polish);
+        plate=mix(plate,steelHue*(.026+.16*runner),track);
+        plate*=.46+.54*seat;
+        plate*=1.-.73*gasket;
+        float glintLobe=bell(q.x-.084*cam+.16*tiltView,.029);
+        plate+=steelHue*edge*(.19+.37*glintLobe);
+        plate+=ink*energy*(edge*.39+.11*bell(depth-.006,.011)+.047*runner);
+        metal*=1.-.71*bell(depth+.003,.007)*seat;
         metal = mix(metal,throughLens ? vec3(0.) : plate,mask);
         if (!throughLens && opening < .24) {
           float remnant = (side < 0. ? residual.x : residual.y)*(1.-smoothstep(.01,.24,opening));
@@ -4553,7 +4579,7 @@ function createShaderProgram(gl, vertex, fragment) {
       for (let i=0;i<2;i++) {
         const angle = (1-shutter[i])*Math.PI/2;
         eyeLip[i] = .058-.116*Math.cos(angle);
-        hingeTilt[i] = .046*Math.sin(2*angle);
+        hingeTilt[i] = Math.sin(2*angle);
         eyeFlux[i] = faceState.power*ramp(1-shutter[i],.01,.46);
       }
     }
@@ -4942,7 +4968,7 @@ function createShaderProgram(gl, vertex, fragment) {
         } else if (Math.abs(u)<.11 && Math.abs(v)<.052) steel = 4*reveal;
         const eye = left ? 0 : 1;
         const socket = Math.hypot(Math.max(0,Math.abs(u)-.095),Math.max(0,Math.abs(v)-.036))-.018;
-        const lip = eyeLip[eye]+hingeTilt[eye]*u;
+        const lip = eyeLip[eye]+hingeTilt[eye]*(.055*u+.48*u*u-.002);
         const depth = v-lip;
         const exposure = 1-shutter[eye];
         if (shutter[eye]>0 && socket<0 && depth>=0 && !glasses) {
@@ -4951,8 +4977,9 @@ function createShaderProgram(gl, vertex, fragment) {
           const reflection = bell(depth-.024-.4*u*u+.015*exposure,.017);
           const mill = 1-ramp(Math.abs(depth-.012),.001,.004);
           const occlusion = ramp(-socket,0,.012);
-          const plate = (14+41*reflection+bevel*53-9*mill)*(.55+.45*occlusion)*reveal;
-          const edgeLight = 106*bevel*eyeFlux[eye]*reveal;
+          const seam=Math.min(Math.abs(depth-.038-.49*u*u),Math.abs(v-.066+.045*Math.cos(exposure*Math.PI/2)));
+          const plate=(16+42*reflection+bevel*53-9*mill-12*bell(seam,.002)+18*bell(Math.abs(u)-.093,.002))*(.55+.45*occlusion)*(.68+.32*reveal);
+          const edgeLight=106*bevel*eyeFlux[eye]+66*afterLight[eye]*bell(socket+.003,.005)*ramp(-v,.02,.05)*(1-ramp(exposure,.01,.24));
           pixels[index] = plate*.8+edgeLight*center[0];
           pixels[index+1] = plate*.89+edgeLight*center[1];
           pixels[index+2] = plate+edgeLight*center[2];

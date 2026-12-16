@@ -506,6 +506,11 @@ function createShaderProgram(gl, vertex, fragment) {
   let dragged = false;
   let dragYaw = 0;
   let dragPitch = 0;
+  let dragYawVelocity = 0;
+  let dragPitchVelocity = 0;
+  let lastDragYaw = 0;
+  let lastDragPitch = 0;
+  let dragMotionAt = 0;
   let turns = 0;
   let frame = null;
   let shadesOn = false;
@@ -2878,7 +2883,28 @@ function createShaderProgram(gl, vertex, fragment) {
       float microY = .5+.5*sin(slot.y*760.-vfx.y*1.9);
       float matrix = mix(.8+.2*microX*microY,1.,glyph*.72);
       float scanTexture = .955+.045*sin(slot.y*930.-vfx.y*7.);
+      float bladeShade = 0.;
+      float bladeEdge = 0.;
+      if (aperture > .001) {
+        vec2 irisScale = max(halfSize+corner,vec2(.001));
+        vec2 iris = slot/irisScale;
+        float radial = length(iris);
+        float spin = aperture*.82+.025*aperture*sin(vfx.y*1.3);
+        for (int bladeIndex=0; bladeIndex<6; bladeIndex++) {
+          float bladeAngle = float(bladeIndex)*1.0471976+spin;
+          vec2 bladeNormal = vec2(cos(bladeAngle),sin(bladeAngle));
+          float cover = dot(iris,bladeNormal)-(.86-.38*aperture);
+          float blade = smoothstep(-.03,.035,cover)*smoothstep(.55,1.12,radial);
+          bladeShade = max(bladeShade,blade);
+          bladeEdge = max(bladeEdge,(1.-smoothstep(.0,.035,abs(cover)))*smoothstep(.42,1.02,radial));
+        }
+        bladeShade *= aperture*lit;
+        bladeEdge *= aperture*lit;
+      }
+      energy *= 1.-.18*bladeShade;
       float lensEdge = exp(-abs(lens)*95.);
+      metal = mix(metal,vec3(.006,.008,.012),clamp(bladeShade*.24,0.,.45));
+      metal += vec3(.38,.47,.62)*bladeEdge*.16;
       metal += vec3(.55,.75,1.)*lensEdge*energy*.075;
       metal += ink*glow*energy*(throughLens ? .18+.12*drive.x : .57);
       metal += core*energy*lit*matrix*scanTexture*(throughLens ? .82+.17*drive.x : 1.);
@@ -3072,10 +3098,15 @@ function createShaderProgram(gl, vertex, fragment) {
       base += steel*.72*panel(R,vec3(-1.,.16,-.68),vec2(.058,.62),.079);
       base += steel*.52*panel(R,vec3(.8,.38,.23),vec2(.11,.62),.12);
       base += steel*.25*panel(R,vec3(.28,.96,.34),vec2(.45,.055),.079);
+      float radius = length(local.xy);
+      float directionalGrain = .5+.5*sin(dot(local.xy,vec2(520.,170.))+sin(radius*61.)*1.3);
+      float anisotropic = pow(max(0.,dot(R,normalize(vec3(-.72,.69,.04)))),20.);
+      base += steel*anisotropic*(.018+.045*directionalGrain)*(.25+.75*rim+.35*sky);
+      float broadSmudge = .5+.5*sin(local.x*17.+sin(local.y*13.)*1.7)*sin(local.y*19.+sin(local.x*11.));
+      base *= 1.-.018*broadSmudge*smoothstep(.2,.8,sky);
 
       float accent = panel(R,vec3(.83,.05,-.91),vec2(.15,.81),.104)
                    + panel(R,vec3(-.47,-.58,-.9),vec2(.51,.09),.13);
-      float radius = length(local.xy);
       vec3 led = mix(pigment,lamp.rgb,smoothstep(.26,.64,radius));
       if(material==0 || material==1){
         // Heat lens distorts the reflected room near an active socket.
@@ -3159,6 +3190,35 @@ function createShaderProgram(gl, vertex, fragment) {
         base += steel*(machining-.5)*.028*microFade*(.35+.65*sky);
         float ticks = smoothstep(.965,.995,.5+.5*cos(angle*48.))*bell(radius-.515,.006);
         base += steel*ticks*.055*microFade*(.25+.75*sky);
+        float frontPanel = smoothstep(.04,.22,local.z)*smoothstep(.25,.34,radius)*(1.-smoothstep(.57,.72,radius));
+        float panelAngle = fract(angle/.785398+.5)-.5;
+        float radialGap = abs(panelAngle)*.785398*radius;
+        float panelSeam = (1.-smoothstep(.0018,.0055,radialGap))*frontPanel;
+        float ringSeam = max(1.-smoothstep(.0015,.0048,abs(radius-.365)),
+          1.-smoothstep(.0015,.0048,abs(radius-.515)))*frontPanel;
+        base = mix(base,vec3(.005,.007,.011),clamp(panelSeam*.11+ringSeam*.095,0.,.2));
+        float seamLip = (1.-smoothstep(.001,.006,abs(radialGap-.007)))*frontPanel+
+          bell(radius-.365,.006)*frontPanel+bell(radius-.515,.006)*frontPanel;
+        base += steel*seamLip*.016*(.35+.65*sky);
+        float screwMask = 0.;
+        float screwHighlight = 0.;
+        float screwSlot = 0.;
+        for (int screwIndex=0; screwIndex<4; screwIndex++) {
+          float screwAngle = float(screwIndex)*1.570796+.785398;
+          vec2 screwCenter = vec2(cos(screwAngle),sin(screwAngle))*.43;
+          vec2 screwDelta = local.xy-screwCenter;
+          float screwRadius = length(screwDelta);
+          float body = 1.-smoothstep(.012,.018,screwRadius);
+          screwMask = max(screwMask,body);
+          screwHighlight = max(screwHighlight,bell(screwRadius-.015,.0035));
+          screwSlot = max(screwSlot,(1.-smoothstep(.0012,.0035,abs(screwDelta.x)))*
+            (1.-smoothstep(.011,.017,abs(screwDelta.y)))*body);
+        }
+        float screwFront = frontPanel*smoothstep(.12,.3,local.z);
+        base = mix(base,vec3(.007,.009,.013),screwMask*.18*screwFront);
+        base += steel*(screwHighlight*.065+screwSlot*.038)*screwFront;
+        float edgeWear = smoothstep(.57,.78,radius)*pow(1.-abs(N.z),1.5);
+        base += steel*edgeWear*.045*(.3+.7*sky);
       }
       if (material>0) {
         vec2 p = abs(local.xy);
@@ -4354,6 +4414,15 @@ function createShaderProgram(gl, vertex, fragment) {
         if(radius>.42) light+=bell(radius-.69,.145)*(.055+.28*travel[idx]/.17);
         const grain=(y-.38*x)*81, row=Math.floor(grain),seed=Math.sin(row*33.3)*541;
         if(seed-Math.floor(seed)>.84) steel+=16*sky*bell(grain-row-.5,.075)*bell(x+y*.38-.23*Math.sin(row),.18);
+        if(z>.04&&radius>.17&&radius<.72){
+          const angle=Math.atan2(y,x),turn=angle/(Math.PI/4)+.5,wrapped=(turn-Math.floor(turn))-.5;
+          const radialGap=Math.abs(wrapped)*Math.PI/4*radius;
+          const panelWeight=ramp(z,.04,.22)*ramp(radius,.25,.34)*(1-ramp(radius,.57,.72));
+          const seam=(1-ramp(radialGap,.0018,.0055))*panelWeight;
+          const ring=Math.max(1-ramp(Math.abs(radius-.365),.0015,.0048),1-ramp(Math.abs(radius-.515),.0015,.0048))*panelWeight;
+          steel=Math.max(0,steel-seam*11-ring*9);
+          steel+=(bell(radius-.365,.006)+bell(radius-.515,.006))*panelWeight*4*sky;
+        }
       }
       if(glasses && Math.abs(x)<.072) white+=186*engrave(x,y);
       steel*=reveal*sleepShade;light*=reveal;white*=reveal;
@@ -4422,6 +4491,19 @@ function createShaderProgram(gl, vertex, fragment) {
         const matrixRaw=.8+.2*microX*microY;
         const matrix=matrixRaw+(1-matrixRaw)*expressionLED[1]*.72;
         energy *= matrix*(.955+.045*Math.sin(pupilY*930-vfx[1]*7));
+        let bladeShade=0,bladeEdge=0;
+        if(aperture>0){
+          const irisX=pupilX/Math.max(lensWidth+corner,.001),irisY=pupilY/Math.max(lensHeight+corner,.001);
+          const radial=Math.hypot(irisX,irisY),spin=aperture*.82+.025*aperture*Math.sin(vfx[1]*1.3);
+          for(let bladeIndex=0;bladeIndex<6;bladeIndex++){
+            const angle=bladeIndex*Math.PI/3+spin,cover=irisX*Math.cos(angle)+irisY*Math.sin(angle)-(.86-.38*aperture);
+            bladeShade=Math.max(bladeShade,ramp(cover,-.03,.035)*ramp(radial,.55,1.12));
+            bladeEdge=Math.max(bladeEdge,(1-ramp(Math.abs(cover),0,.035))*ramp(radial,.42,1.02));
+          }
+          bladeShade*=aperture*(1-ramp(dist,0,.006));bladeEdge*=aperture*(1-ramp(dist,0,.006));
+          energy*=1-.18*bladeShade;
+          steel+=bladeEdge*11;
+        }
         light += Math.exp(-Math.abs(dist)*95)*energy*.075;
         if(!glasses && expressionLED[0]===3){
           const green=energy*expressionLED[1]*(1-ramp(dist,0,.012));
@@ -4783,6 +4865,17 @@ function createShaderProgram(gl, vertex, fragment) {
       }
       dragYaw = 1.3*Math.tanh(dx/100);
       dragPitch = .94*Math.tanh(dy/100);
+      const motionStep = (now-dragMotionAt)/1000;
+      if (dragMotionAt && motionStep > 0) {
+        const yawVelocity = (dragYaw-lastDragYaw)/motionStep;
+        const pitchVelocity = (dragPitch-lastDragPitch)/motionStep;
+        const smoothing = Math.min(1,motionStep*18);
+        dragYawVelocity += (yawVelocity-dragYawVelocity)*smoothing;
+        dragPitchVelocity += (pitchVelocity-dragPitchVelocity)*smoothing;
+      }
+      lastDragYaw = dragYaw;
+      lastDragPitch = dragPitch;
+      dragMotionAt = now;
       if (reduce.matches) restart();
     }
   }
@@ -4957,6 +5050,8 @@ function createShaderProgram(gl, vertex, fragment) {
     grabX = event.clientX;
     grabY = event.clientY;
     dragged = false;
+    dragYawVelocity = dragPitchVelocity = 0;
+    lastDragYaw = lastDragPitch = dragMotionAt = 0;
     gripAt = performance.now();
     held = true;
     gesture.press=closestArm(grabX,grabY);
@@ -4971,8 +5066,19 @@ function createShaderProgram(gl, vertex, fragment) {
     if(event?.type==='pointerup' && spinDistance>bloom.clientWidth*1.72 && releasedAt-spinAt<450) react('dizzy',releasedAt);
     if (gripDuration>=holdThreshold) disturb(contact[0],contact[1],-.48);
     if (gripDuration>=holdThreshold && !reduce.matches) dragged = true;
+    if (dragged && !reduce.matches) {
+      const throwX = Math.max(-2.4,Math.min(2.4,dragYawVelocity));
+      const throwY = Math.max(-2.4,Math.min(2.4,dragPitchVelocity));
+      headSpring.tiltXVelocity += throwX*.38;
+      headSpring.tiltYVelocity += throwY*.32;
+      headSpring.tiltZVelocity += throwX*.18;
+      headSpring.offsetVelocity += Math.min(.7,Math.hypot(throwX,throwY)*.06);
+      physicsActive = true;
+    }
     held = false;
     dragYaw = dragPitch = 0;
+    dragYawVelocity = dragPitchVelocity = 0;
+    lastDragYaw = lastDragPitch = dragMotionAt = 0;
     restart();
   }
   bloom.addEventListener('lostpointercapture',releaseDrag);
@@ -4995,6 +5101,10 @@ function createShaderProgram(gl, vertex, fragment) {
     triggerSweep(lastTap);
     noteInput(lastTap);
     bloom.setAttribute('aria-label',modes[modeIndex].name+' lighting. Tap to change RGB mode, hold to open the chrome tips, or drag to rotate.');
+    headSpring.offsetVelocity += .28;
+    headSpring.tiltXVelocity += (Math.random()<.5 ? -1 : 1)*.22;
+    headSpring.tiltZVelocity += (Math.random()<.5 ? -1 : 1)*.18;
+    physicsActive = true;
     document.documentElement.style.setProperty('--turn', (360 * ++turns) + 'deg');
     restart();
   };

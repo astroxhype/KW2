@@ -438,6 +438,10 @@ background:radial-gradient(ellipse 51% 14% at 49% 57%,color-mix(in srgb,var(--po
 
 .opening #rig{visibility:hidden}
 
+#bloom #aura {
+  width:100%;height:100%;left:0;top:0;z-index:0;pointer-events:none;
+  mix-blend-mode:screen;opacity:.92;transform:none;
+}
 #bloom #alloy {width:var(--size);height:var(--size);pointer-events:none;z-index:1;transform-origin:50% var(--eye-line,45%)}
 @media(prefers-reduced-motion:no-preference){
   main .name,main .intro em,main .contact h2 {

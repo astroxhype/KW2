@@ -2886,7 +2886,7 @@ function createShaderProgram(gl, vertex, fragment) {
     uniform vec4 lamps[8];
     uniform vec3 drive;
     uniform vec2 gaze;
-    uniform vec2 lids;
+    uniform vec2 lids, residual;
     uniform vec4 expressionLED;
     uniform vec4 eyeFx;
     uniform float sleepShade;
@@ -2984,6 +2984,11 @@ function createShaderProgram(gl, vertex, fragment) {
         float streak = bell(reflected.x-.46*cos(vfx.y*.36),.046)*bell(reflected.y-.18,.36);
         coverGlint = fresnel*(.11+2.43*windowLight+1.76*streak);
         transmission = 1.-fresnel;
+        // Secondary reflection on the inner curved glass surface.
+        vec2 innerUV = q + .043*viewDir.xy;
+        float ridge = innerUV.y-.032+1.24*innerUV.x*innerUV.x;
+        float glimmer = bell(innerUV.x+.32*innerUV.y,.065);
+        coverGlint += glimmer*(.18*bell(ridge,.0038)+.085*bell(ridge+.068,.006))*smoothstep(.0,.009,-housingD);
       }
       float rippleGlow = 0.;
       if (liquid && eyeFx.z > .001) {
@@ -3098,6 +3103,10 @@ function createShaderProgram(gl, vertex, fragment) {
         plate += bevel*(vec3(.14,.17,.21)+ink*.36*energy);
         metal *= 1.-.65*exp(-abs(depth)*170.)*recess;
         metal = mix(metal,throughLens ? vec3(0.) : plate,mask);
+        if (!throughLens && opening < .24) {
+          float remnant = (side < 0. ? residual.x : residual.y)*(1.-smoothstep(.01,.24,opening));
+          metal += ink*remnant*lower*(.29*bell(housingD+.003,.004)+.074*bell(housingD+.006,.016));
+        }
       }
       return metal;
     }
@@ -3994,7 +4003,7 @@ function createShaderProgram(gl, vertex, fragment) {
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
     const locations = {};
-    for (const key of ['rotation','offset','gaze','lids','charge','focus','scan','power','pigment','layer','wear','glint','shadow','hinge','visor','hud','vfx','mechanics','studio','optics','storm','eclipse','eyeFx']) {
+    for (const key of ['rotation','offset','gaze','lids','residual','charge','focus','scan','power','pigment','layer','wear','glint','shadow','hinge','visor','hud','vfx','mechanics','studio','optics','storm','eclipse','eyeFx']) {
       locations[key] = gl.getUniformLocation(program,key);
     }
     locations.palms = gl.getUniformLocation(program,'palms[0]');
@@ -4295,6 +4304,7 @@ function createShaderProgram(gl, vertex, fragment) {
       gl.uniform3fv(u.palms,palms);
       gl.uniform4fv(u.expressionLED,expressionLED);
       gl.uniform4fv(u.eyeFx,faceState.fx);
+      gl.uniform2fv(u.residual,afterLight);
       gl.uniform2f(u.lids,1-shutter[0],1-shutter[1]);
       gl.uniform2fv(u.gaze,faceState.gaze);
       gl.uniform1f(u.charge,faceState.charge);
@@ -4345,10 +4355,12 @@ function createShaderProgram(gl, vertex, fragment) {
 
   // WebGL can be disabled or its context can be lost. Rasterize the same
   // triangles on the CPU, with a depth buffer for the shell and visor.
+  const afterLight = new Float32Array(2);
   const shutter = [0,0], flapVelocity = [0,0];
   // Damped hinge with magnetic pull near the closed stop.
   function moveFlaps(dt) {
     for (let i=0;i<2;i++) {
+      afterLight[i] = reduce.matches ? 0 : Math.max(afterLight[i]*Math.exp(-dt/78),faceState.power*ramp(1-shutter[i],.02,.29));
       const target = 1-ramp(faceState.lids[i],.035,.48);
       if (reduce.matches || !paintedAt) {
         shutter[i] = target;

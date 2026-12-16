@@ -785,7 +785,7 @@ function createShaderProgram(gl, vertex, fragment) {
       flareEyes[k+1] = .5*(1+faceState.offset[1])+scale*(r[1]*x+r[4]*y+r[7]*z);
       const alignment = bell(r[2]-sign*.145,.19)*bell(r[5]+.11,.29);
       const visible = ramp(r[8],.71,.94)*ramp(1-shutter[i],.33,.93)*(1-.82*shadeVisor);
-      flareEyes[k+2] = reduce.matches ? 0 : alignment*visible*Math.min(1.3,faceState.power);
+      flareEyes[k+2] = reduce.matches ? 0 : alignment*visible*Math.min(1.3,faceState.power)*(eyeTime<3.29?.08+.92*ramp(eyeTime,.8,1.38):1);
       flareEyes[k+3] = sign*r[2]*.06;
     }
   }
@@ -2971,6 +2971,7 @@ function createShaderProgram(gl, vertex, fragment) {
     uniform vec2 gaze;
     uniform vec2 lids, residual;
     uniform vec3 lensMotor;
+    uniform float ignitionAge;
     uniform vec2 facetDrive;
     uniform vec4 expressionLED;
     uniform vec4 eyeFx;
@@ -3119,6 +3120,37 @@ function createShaderProgram(gl, vertex, fragment) {
       float microY = .5+.5*sin(slot.y*760.-vfx.y*1.9);
       float matrix = mix(.8+.2*microX*microY,1.,glyph*.72);
       float scanTexture = .955+.045*sin(slot.y*930.-vfx.y*7.);
+      // A narrow pilot filament primes the guide before the phosphor fills.
+      if(ignitionAge>=0. && !throughLens && housingD<.12 && glyph<.01){
+        float t=ignitionAge;
+        float blendIn=(1.-smoothstep(2.94,3.29,t))*(1.-smoothstep(.038,.12,housingD));
+        vec2 uvEye=slot/max(halfSize,vec2(.001));
+        float x=uvEye.x-.115*uvEye.y;
+        float path=.5+.5*x;
+        if(openingID==1 || openingID==10)path=abs(x);
+        if(openingID==2 || openingID==9)path=1.-path;
+        if(openingID==3 || openingID==7)path=1.-abs(x);
+        if(openingID==4)path=.5-.47*uvEye.y;
+        if(openingID==5)path=.5+.46*x*side;
+        if(openingID==6)path+=.12*uvEye.y*sin(x*4.);
+        if(openingID==8)path+=.06*sin(17.*x);
+        float run=t<2.22?smoothstep(.18,.98,t):smoothstep(2.36,2.81,t);
+        float deltaGuide=run*1.36-.18-path;
+        float passed=smoothstep(-.055,.055,deltaGuide);
+        float tip=bell(deltaGuide,.074);
+        float fill=t<2.22?smoothstep(.72,1.39,t):smoothstep(2.48,2.84,t);
+        float hot=bell(t-1.36,.105)+bell(t-2.77,.138);
+        float beam=bell(uvEye.y,.062+.18*fill+.15*hot);
+        float lipLight=bell(lens+.0025,max(pixel,.0019));
+        float sweep=bell(x-(-1.4+2.8*smoothstep(1.31,2.04,t)),.13);
+        vec3 hue=mix(edgeA,edgeB,clamp(.5+.48*x,0.,1.));
+        vec3 filament=mix(hue,vec3(1.),.66);
+        float envelope=blendIn*energy*passed;
+        metal+=envelope*(hue*lipLight*.69+filament*lit*(beam*(.83+.42*hot)+sweep*.56));
+        metal+=blendIn*energy*tip*(filament*lit*(.38+1.26*beam)+hue*lipLight);
+        core=mix(core,hue,.66*blendIn);
+        energy*=mix(1.,passed*(.045+.46*fill+.29*hot),blendIn);
+      }
       float lensEdge = exp(-abs(lens)*95.);
       metal += vec3(.55,.75,1.)*lensEdge*energy*.075;
       metal += ink*glow*energy*(throughLens ? .14+.12*drive.x : .29);
@@ -4089,7 +4121,7 @@ function createShaderProgram(gl, vertex, fragment) {
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
     const locations = {};
-    for (const key of ['rotation','offset','gaze','lids','residual','lensMotor','facetDrive','charge','focus','scan','power','pigment','layer','wear','glint','shadow','hinge','visor','hud','vfx','mechanics','studio','optics','storm','eclipse','eyeFx']) {
+    for (const key of ['rotation','offset','gaze','lids','residual','lensMotor','ignitionAge','facetDrive','charge','focus','scan','power','pigment','layer','wear','glint','shadow','hinge','visor','hud','vfx','mechanics','studio','optics','storm','eclipse','eyeFx']) {
       locations[key] = gl.getUniformLocation(program,key);
     }
     locations.palms = gl.getUniformLocation(program,'palms[0]');
@@ -4398,6 +4430,7 @@ function createShaderProgram(gl, vertex, fragment) {
       const snapLens = introLens ? beat(eyeTime,1.22,1.34,1.37,1.59)+beat(eyeTime,2.64,2.73,2.79,3.04) : 0;
       const motif=cues[openingID];
       gl.uniform2f(u.facetDrive,introLens?.38+.035*motif[4]:.6,introLens?Math.sign(motif[5]):1);
+      gl.uniform1f(u.ignitionAge,introLens && !reduce.matches ? eyeTime : -1);
       gl.uniform3f(u.lensMotor,reduce.matches?0:driveLens,lockLens,snapLens);
       gl.uniform2f(u.lids,1-shutter[0],1-shutter[1]);
       gl.uniform2fv(u.gaze,faceState.gaze);

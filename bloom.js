@@ -2902,6 +2902,7 @@ function createShaderProgram(gl, vertex, fragment) {
     uniform vec3 drive;
     uniform vec2 gaze;
     uniform vec2 lids, residual;
+    uniform vec3 lensMotor;
     uniform vec4 expressionLED;
     uniform vec4 eyeFx;
     uniform float sleepShade;
@@ -3103,6 +3104,25 @@ function createShaderProgram(gl, vertex, fragment) {
       metal += vec3(coverGlint*mix(.82,1.,shellReveal)*smoothstep(.02,.55,opening))+core*energy*.23*reflector;
       float outputGain = energy*(1.-glyph)*(throughLens ? .28 : 1.);
       metal += outputGain*(ink*spill+core*(.19*glass+.15*bounce));
+
+      // Split reflections follow the strip perimeter, converging at focus.
+      if (lensMotor.x>.001 && !throughLens && housingD<0. && glyph<.01 && opening>.02) {
+        float pullIn = lensMotor.y;
+        float splitGap = mix(.013,.003,pullIn);
+        float lineWidth = max(.78*pixel,mix(.0032,.0012,pullIn));
+        vec2 spindle = slot/max(halfSize,vec2(.001));
+        float azimuth = atan(spindle.y,spindle.x+.00001);
+        float phaseA = azimuth-1.21*pullIn;
+        float phaseB = azimuth+.87*pullIn;
+        float facets = smoothstep(-.28,.44,cos(6.*phaseA));
+        float caustic = pow(abs(cos(phaseB-.52)),12.);
+        float outerArc = bell(lens-splitGap,lineWidth)*facets;
+        float innerArc = bell(lens+splitGap*.68,lineWidth)*caustic;
+        float catchLight = bell(lens-.002,lineWidth*1.6)*lensMotor.z;
+        float gate = lensMotor.x*energy*smoothstep(0.,.005,-housingD);
+        metal += gate*(mix(ink,vec3(.72,.91,1.),.44)*outerArc*.57+
+          vec3(.85,.95,1.)*(innerArc*.64+catchLight*(.17+.53*caustic)));
+      }
 
       // The upper flap parks completely behind the brow between closures.
       if (travel < 1. && housingD < pixel) {
@@ -4018,7 +4038,7 @@ function createShaderProgram(gl, vertex, fragment) {
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
     const locations = {};
-    for (const key of ['rotation','offset','gaze','lids','residual','charge','focus','scan','power','pigment','layer','wear','glint','shadow','hinge','visor','hud','vfx','mechanics','studio','optics','storm','eclipse','eyeFx']) {
+    for (const key of ['rotation','offset','gaze','lids','residual','lensMotor','charge','focus','scan','power','pigment','layer','wear','glint','shadow','hinge','visor','hud','vfx','mechanics','studio','optics','storm','eclipse','eyeFx']) {
       locations[key] = gl.getUniformLocation(program,key);
     }
     locations.palms = gl.getUniformLocation(program,'palms[0]');
@@ -4320,6 +4340,12 @@ function createShaderProgram(gl, vertex, fragment) {
       gl.uniform4fv(u.expressionLED,expressionLED);
       gl.uniform4fv(u.eyeFx,faceState.fx);
       gl.uniform2fv(u.residual,afterLight);
+      const introLens = eyeTime < 3.29;
+      const driveLens = introLens ? beat(eyeTime,.48,.83,1.58,2.03)+beat(eyeTime,2.34,2.58,2.92,3.28)
+        : ramp(Math.max(faceState.focus,faceState.fx[0]),.14,.88);
+      const lockLens = introLens ? (eyeTime<2.2 ? ramp(eyeTime,.62,1.34) : ramp(eyeTime,2.36,2.73)) : driveLens;
+      const snapLens = introLens ? beat(eyeTime,1.22,1.34,1.37,1.59)+beat(eyeTime,2.64,2.73,2.79,3.04) : 0;
+      gl.uniform3f(u.lensMotor,reduce.matches?0:driveLens,lockLens,snapLens);
       gl.uniform2f(u.lids,1-shutter[0],1-shutter[1]);
       gl.uniform2fv(u.gaze,faceState.gaze);
       gl.uniform1f(u.charge,faceState.charge);

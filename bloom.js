@@ -714,6 +714,37 @@ function createShaderProgram(gl, vertex, fragment) {
     restart();
   });
   window.addEventListener('openingend',()=>{if(!entryTheme && reduce.matches && modeIndex===0)pickOpening();dockInstantly();});
+  // One shared clock for the sleeve stroke, louver opening and conductor pulses.
+  const mechanics = new Float32Array(4);
+  const flareEyes = new Float32Array(8);
+  const motorAngles = new Float32Array(8);
+  function updateMechanics(now,dt) {
+    const rest = nap ? (now-nap.start)/1000 : 0;
+    const diagnostic = beat(bootAge,.87,1.19,1.99,2.57);
+    const cooling = Math.max(thermal,held ? .88 : 0,dj ? .58+.4*bounce : 0,diagnostic,
+      beat(now-Math.max(lastTap,impactTime),0,125,300,840));
+    const target = ramp(cooling,.32,.87)*(1-doze);
+    mechanics[0] += (target-mechanics[0])*(1-Math.exp(-dt/(target>mechanics[0]?105:560)));
+    mechanics[1] = diagnostic;
+    mechanics[2] = nap ? ramp(rest,0,1.8) : 0;
+    mechanics[3] = bootAge<2.57 ? ramp(bootAge,.9,2.56) : (dj ? beats*.5 : elapsed*.48)%1;
+    if (reduce.matches) mechanics.fill(0);
+    for (let i=0;i<2;i++) {
+      const sign = i ? 1 : -1;
+      const x = sign*.173+.068*faceState.gaze[0];
+      const y = .112+.053*faceState.gaze[1];
+      const z = opticalDepth;
+      const r = rotation;
+      const scale = .5*modelScale/(1-(r[2]*x+r[5]*y+r[8]*z)/cameraDistance);
+      const k = 4*i;
+      flareEyes[k] = .5*(1+faceState.offset[0])+scale*(r[0]*x+r[3]*y+r[6]*z);
+      flareEyes[k+1] = .5*(1+faceState.offset[1])+scale*(r[1]*x+r[4]*y+r[7]*z);
+      const alignment = bell(r[2]-sign*.145,.19)*bell(r[5]+.11,.29);
+      const visible = ramp(r[8],.71,.94)*ramp(1-shutter[i],.33,.93)*(1-.82*shadeVisor);
+      flareEyes[k+2] = reduce.matches ? 0 : alignment*visible*Math.min(1.3,faceState.power);
+      flareEyes[k+3] = sign*r[2]*.06;
+    }
+  }
   function updateSystems(now,dt){
     if(reduce.matches || held || dj || outro) bootStart=-Infinity;
     bootAge=Math.min(4,Math.max(0,(now-bootStart)/1000));
@@ -874,7 +905,9 @@ function createShaderProgram(gl, vertex, fragment) {
         setLamp(i,rgb,i===8?1:1+.37*bell(bootAge-ignition-.23,.09),1,fade);
       }
       const sleep=1-doze*(i===8 ? .7 : .87);
-      const strength=enable*sleep*(.95+.14*pulse);
+      const age = bootAge-ignition;
+      const strike = i===8 ? 1 : 1+(.15*Math.sin(age*79)+.09*Math.cos(age*113))*beat(age,0,.08,.22,.44);
+      const strength=enable*sleep*(.95+.14*pulse)*strike;
       for(let c=0;c<3;c++){
         if(tone) lamps[k+c]+=(tone[c]-lamps[k+c])*amount;
         lamps[k+c]*=strength;
@@ -1207,8 +1240,10 @@ function createShaderProgram(gl, vertex, fragment) {
       const breathing = .006*(1+Math.sin(elapsed*1.64-i*.19));
       const beatLift = .024*(bounce+bass*Math.max(0,Math.cos(i*Math.PI/4-beats)));
       const extensionPose = dj || outro ? .146*armDance[i]+beatLift : idle+breathing;
-      const target = hero ? .085*stretch : Math.min(.17,.169*napArms[i]+.165*stretch+
-        (1-doze)*(extensionPose+load)+.155*hold+.132*tap+.16*recoil+armBoost(i,now));
+      const testStroke = .063*beat(bootAge,1+order*.072,1.16+order*.072,1.24+order*.072,1.51+order*.072);
+      const park = nap?.name==='shutdown' ? 1-ramp((now-nap.start)/1000,.28+order*.105,.69+order*.105) : 1;
+      const target = hero ? .085*stretch+testStroke : Math.min(.17,.169*napArms[i]+.165*stretch+
+        (1-doze)*(extensionPose+load)+.155*hold+.132*tap+.16*recoil+armBoost(i,now))*park;
       const stiffness = hero ? 520 : 520+42*Math.cos(i*2.4);
       const damping = hero ? 24 : 24+2.1*Math.sin(i*2.4);
       let v = speeds[i], p = travel[i];
@@ -1234,7 +1269,8 @@ function createShaderProgram(gl, vertex, fragment) {
       if (hold>.65 && p>.135) nextLatches |= 1<<i;
       if (hold<.1 && p<.12) nextLatches &= ~(1<<i);
       collars[i*2] = sleeve;
-      collars[i*2+1] = lightingTime*2.8+i*Math.PI/4+turn+p*16;
+      motorAngles[i] += dt*.001*(1-doze)*(.46+.82*mechanics[0]+.71*Math.abs(v));
+      collars[i*2+1] = motorAngles[i]+i*Math.PI/4+turn+p*16;
       collarVelocity[i] = speed;
       actuators[slot] = x*p;
       actuators[slot+1] = y*p;
@@ -2189,6 +2225,7 @@ function createShaderProgram(gl, vertex, fragment) {
     return low;
   }
 
+  const opticalDepth = frontSurfaceZ(.173,.112);
   const faceAnchorZ = frontSurfaceZ(0,.13)+.042+.012;
   // Sample just half a petal, above the equator. Reflection across both
   // planes and eight rotations supply the rest, including the smooth normals.
@@ -2891,7 +2928,7 @@ function createShaderProgram(gl, vertex, fragment) {
     uniform float shadow;
     uniform float visor;
     uniform vec2 hud;
-    uniform vec4 vfx,studio,optics,storm,eclipse;
+    uniform vec4 vfx,studio,optics,storm,eclipse,mechanics;
     out vec4 color;
 
     // Rectangular studio lights reflected in the clear coat.
@@ -3329,6 +3366,15 @@ function createShaderProgram(gl, vertex, fragment) {
         float frontPanel = smoothstep(.04,.22,local.z)*smoothstep(.25,.34,radius)*(1.-smoothstep(.57,.72,radius));
         float panelAngle = fract(angle/.785398+.5)-.5;
         float radialGap = abs(panelAngle)*.785398*radius;
+        // Flush traces share the housing seams. The park sequence runs inward.
+        float lane = mod(floor(angle/.785398+.5)+8.,8.);
+        float route = mechanics.z>0. ? 1.-mechanics.z*1.7+.085*lane :
+          fract(mechanics.w-.049*lane);
+        float pulseHead = (radius-.26)/.44-route;
+        float conductor = bell(radialGap-.016,max(.004,pixel))*frontPanel;
+        float current = bell(pulseHead,.062)+.27*bell(pulseHead,.19);
+        float activity = max(mechanics.x,mechanics.y)+step(.001,mechanics.z);
+        base += (led+.23)*conductor*current*activity*.83;
         float panelSeam = (1.-smoothstep(.0018,.0055,radialGap))*frontPanel;
         float ringSeam = max(1.-smoothstep(.0015,.0048,abs(radius-.365)),
           1.-smoothstep(.0015,.0048,abs(radius-.515)))*frontPanel;
@@ -3365,6 +3411,17 @@ function createShaderProgram(gl, vertex, fragment) {
         if (material==1) {
           float edge = 1.-smoothstep(.689,.736,along);
           base += led*edge*open*(.31+.52*heat);
+          // Three recessed louvers. The chrome lip shifts with the opening.
+          if (local.z>.14 && along>.735 && along<.86 && across<.106) {
+            float vent = mechanics.x*(.81+.19*heat);
+            float bay = (1.-smoothstep(.084,.104,across))*smoothstep(.14,.182,local.z);
+            float blade = mod(along-.736,.041)-.0205;
+            float gap = .001+.011*vent;
+            float cut = 1.-smoothstep(gap,gap+max(pixel,.002),abs(blade));
+            float edgeLight = bell(blade-gap-.003,max(.002,pixel));
+            base = mix(base,vec3(.006,.009,.014)+led*.19*vent,cut*bay);
+            base += steel*edgeLight*bay*(.11+.33*vent);
+          }
         } else if (material==2) {
           int chamber=int(floor(atan(local.y,local.x+.000001)*1.273239545+8.5))%8;
           float angle=float(chamber)*.785398163;
@@ -3422,6 +3479,24 @@ function createShaderProgram(gl, vertex, fragment) {
           }
           float transmission=(1.-.61*smoothstep(.69,.98,abs(u)))*(1.-.78*smoothstep(.75,.96,abs(v)));
           base=liquidColor*transmission+.19*base+vec3(glass);
+          // Paired telescoping rods and a toothed rotor behind the chamber glass.
+          if (local.z>.05 && open>.001) {
+            float rod = abs(abs(lateral)-.084);
+            float piston = (1.-smoothstep(.009,.015,rod))*open;
+            float seal = bell(along-.723-.061*pressure.y,.008);
+            vec3 chrome = steel*(.13+.65*bell(rod,.004)+.25*seal);
+            base = mix(base,chrome,piston*.9);
+            vec2 gear = vec2(lateral,along-.765);
+            float r = length(gear);
+            float theta = atan(gear.y,gear.x+.00001)-phase;
+            float teeth = smoothstep(-.26,.26,cos(10.*theta));
+            float rim = .037+.009*teeth;
+            float wheel = (1.-smoothstep(rim,rim+pixel,r))*open;
+            float spokes = smoothstep(.42,.63,cos(5.*theta));
+            float metal = max(spokes,max(smoothstep(.026,.031,r),1.-smoothstep(.009,.014,r)));
+            vec3 rotor = steel*(.22+.24*cos(theta)+.35*bell(r-.033,.004));
+            base = mix(base,rotor+led*.16,wheel*metal*.86);
+          }
         } else {
           float bevel = smoothstep(.003,.016,abs(along-.687));
           base = base*(.76+.45*bevel)+steel*.25*bevel;
@@ -3919,7 +3994,7 @@ function createShaderProgram(gl, vertex, fragment) {
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
     const locations = {};
-    for (const key of ['rotation','offset','gaze','lids','charge','focus','scan','power','pigment','layer','wear','glint','shadow','hinge','visor','hud','vfx','studio','optics','storm','eclipse','eyeFx']) {
+    for (const key of ['rotation','offset','gaze','lids','charge','focus','scan','power','pigment','layer','wear','glint','shadow','hinge','visor','hud','vfx','mechanics','studio','optics','storm','eclipse','eyeFx']) {
       locations[key] = gl.getUniformLocation(program,key);
     }
     locations.palms = gl.getUniformLocation(program,'palms[0]');
@@ -4046,6 +4121,16 @@ function createShaderProgram(gl, vertex, fragment) {
         uniform vec3 strength;
         uniform vec3 rhythm;
         uniform vec3 tint;
+        uniform vec4 leftEye, rightEye;
+        vec3 lensFlare(vec4 emitter) {
+          if (emitter.z<.003) return vec3(0.);
+          vec2 p = uv-emitter.xy;
+          float line = abs(p.y+.022*p.x);
+          float streak = exp(-line*380.-abs(p.x)*12.);
+          vec2 ghost = p+(.5+emitter.w)*(emitter.xy-.5);
+          float halo = exp(-abs(length(ghost)-.039)*244.);
+          return emitter.z*(streak*mix(tint,vec3(1.),.56)*.68+halo*vec3(.034,.058,.083));
+        }
         uniform vec2 focus;
         void main() {
           vec2 d = uv-focus;
@@ -4064,6 +4149,7 @@ function createShaderProgram(gl, vertex, fragment) {
             glow += mix(tint,vec3(.36,.62,1.),step(beam.y,beam.x))*
               exp(-spread*spread*46.)*fade*(1.-base.a)*(.14+.24*rhythm.z);
           }
+          glow += lensFlare(leftEye)+lensFlare(rightEye);
           vec3 c = base.rgb+safe(glow)*edge;
           c = mix(c,.78+.22*(1.-exp(-(c-.78)/.22)),step(.78,c));
           color = vec4(c,max(base.a,min(1.,peak(c))));
@@ -4164,7 +4250,7 @@ function createShaderProgram(gl, vertex, fragment) {
           pass(rays,chain.rays,{source:d[1]},{focus});
           pass(composite,null,{source:scene,bloom:u[0],flare:chain.streak[1],shafts:chain.rays},
             {strength:[.135,1.1*flare,.27*flare],
-              rhythm:[Number(!!dj && !reduce.matches),beats*.095+.41*Math.sin(elapsed*.95),bounce],tint,focus});
+              rhythm:[Number(!!dj && !reduce.matches),beats*.095+.41*Math.sin(elapsed*.95),bounce],tint,focus,leftEye,rightEye});
           gl.activeTexture(gl.TEXTURE0);
           gl.enable(gl.DEPTH_TEST);
         }
@@ -4185,11 +4271,17 @@ function createShaderProgram(gl, vertex, fragment) {
       gl.bindVertexArray(null);
     }
     const focus = new Float32Array(2);
+    const leftEye = flareEyes.subarray(0,4);
+    const rightEye = flareEyes.subarray(4);
     function projectFocus() {
       const m = rotation;
       const x = m[3]*.112+m[6]*.3, y = m[4]*.112+m[7]*.3, z = m[5]*.112+m[8]*.3;
       const w = 1-z/cameraDistance;
       const [left, bottom, side] = sceneViewport;
+      for (let k=0;k<8;k+=4) {
+        flareEyes[k] = (left+flareEyes[k]*side)/canvas.width;
+        flareEyes[k+1] = (bottom+flareEyes[k+1]*side)/canvas.height;
+      }
       focus[0] = (left+((x*modelScale+faceState.offset[0]*w)/w*.5+.5)*side)/canvas.width;
       focus[1] = (bottom+((y*modelScale+faceState.offset[1]*w)/w*.5+.5)*side)/canvas.height;
     }
@@ -4233,6 +4325,7 @@ function createShaderProgram(gl, vertex, fragment) {
       gl.uniform4fv(u.lamps,ring);
       gl.uniform3fv(u.drive,drive);
       gl.uniform4fv(u.vfx,vfx);
+      gl.uniform4fv(u.mechanics,mechanics);
       gl.uniform4fv(u.studio,studio);gl.uniform4fv(u.optics,optics);gl.uniform4fv(u.storm,storm);gl.uniform4fv(u.eclipse,eclipse);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.uniform1f(u.layer,0);
@@ -4551,6 +4644,15 @@ function createShaderProgram(gl, vertex, fragment) {
         if (part%3===1) {
           light += (1-ramp(along,.689,.736))*open*(.31+.52*heat);
           // Turned edges and a recessed channel follow each telescoping tip.
+          if (z>.14 && along>.735 && along<.86 && across<.106) {
+            const vent = mechanics[0]*(.81+.19*heat);
+            const bay = (1-ramp(across,.084,.104))*ramp(z,.14,.182);
+            const blade = (along-.736+.041)%.041-.0205;
+            const gap = .001+.011*vent;
+            const cut = (1-ramp(Math.abs(blade),gap,gap+.005))*bay;
+            steel = steel*(1-.94*cut)+bay*bell(blade-gap-.003,.004)*(29+84*vent);
+            light += .19*cut*vent;
+          }
           const channel = along-.79;
           steel *= 1-.6*bell(channel,.007);
           steel += (18+28*sky)*bell(channel-.011,.005);
@@ -4594,12 +4696,26 @@ function createShaderProgram(gl, vertex, fragment) {
             arcCore=amp*(bell(u-spine,.058)+.53*bell(u-branch,.048)*ramp(v,-.3,.2));
             stream=amp*bell(u-spine,.185);
           }
+          let gearMask=0, gearLight=0;
+          if (open>.001 && z>.05) {
+            const rod = Math.abs(Math.abs(lateral)-.084);
+            gearMask = (1-ramp(rod,.009,.015))*open*.9;
+            gearLight = 38+154*bell(rod,.004)+61*bell(along-.723-.061*armFinish[sector],.008);
+            const radius = Math.hypot(lateral,along-.765);
+            if (radius<.052) {
+              const angle = Math.atan2(along-.765,lateral)-collars[2*sector+1];
+              const edge = .037+.009*ramp(Math.cos(10*angle),-.26,.26);
+              const spokes = Math.max(ramp(Math.cos(5*angle),.42,.63),ramp(radius,.026,.031),1-ramp(radius,.009,.014));
+              gearMask = (1-ramp(radius,edge,edge+.005))*open*spokes*.86;
+              gearLight = 68+53*Math.cos(angle)+86*bell(radius-.033,.004);
+            }
+          }
           const flowMix=drive[0]*.32*(1+Math.sin(phase+q+v));
           for(let ch=0;ch<3;ch++){
             const hue=lamps[k+ch]*(1-flowMix)+lamps[(k+4)%32+ch]*flowMix;
             let color=(jet*(ch===0?1:ch===1?.56:.11)+hot*(.16*hue+.04)+hue*(.11+fill*fire)+fill*fire*fire*.28*Math.sqrt(hue)+lip*(hue+.29))*trans+shine*(.63+.4*hue);
             if(storm[3]>0)color=.73*color+trans*(arcCore*(ch===0?.68:ch===1?.92:1)+stream*(.83*hue+(ch===2?.34:.09)));
-            pixels[index+ch]=(ch===0?redEdge:ch===1?greenEdge:blueEdge)+reveal*(glass+255*transmission*color*(1+.18*tankState[k+1]));
+            pixels[index+ch]=(ch===0?redEdge:ch===1?greenEdge:blueEdge)+reveal*((glass+255*transmission*color*(1+.18*tankState[k+1]))*(1-gearMask)+gearLight*gearMask);
           }
           pixels[index+3]=255;
           return true;
@@ -4667,6 +4783,10 @@ function createShaderProgram(gl, vertex, fragment) {
           const angle=Math.atan2(y,x),turn=angle/(Math.PI/4)+.5,wrapped=(turn-Math.floor(turn))-.5;
           const radialGap=Math.abs(wrapped)*Math.PI/4*radius;
           const panelWeight=ramp(z,.04,.22)*ramp(radius,.25,.34)*(1-ramp(radius,.57,.72));
+          const route = mechanics[2]>0 ? 1-mechanics[2]*1.7+.085*idx : (1+mechanics[3]-.049*idx)%1;
+          const progress = (radius-.26)/.44-route;
+          const activity = Math.max(mechanics[0],mechanics[1])+Number(mechanics[2]>.001);
+          light += bell(radialGap-.016,.006)*panelWeight*(bell(progress,.062)+.27*bell(progress,.19))*activity;
           const seam=(1-ramp(radialGap,.0018,.0055))*panelWeight;
           const ring=Math.max(1-ramp(Math.abs(radius-.365),.0015,.0048),1-ramp(Math.abs(radius-.515),.0015,.0048))*panelWeight;
           // Articulated tips shade the recess as they retract.
@@ -4949,6 +5069,19 @@ function createShaderProgram(gl, vertex, fragment) {
       context.globalAlpha = 1;
       const cx = side*.5*(1+faceState.offset[0]);
       const cy = side*.5*(1-faceState.offset[1]);
+      for (let k=0;k<8;k+=4) {
+        if (flareEyes[k+2]<.003) continue;
+        const x = flareEyes[k]*side, y = (1-flareEyes[k+1])*side;
+        const width = side*.19;
+        const streak = context.createLinearGradient(x-width,y,x+width,y);
+        streak.addColorStop(0,'transparent');
+        streak.addColorStop(.5,'#c9eaff');
+        streak.addColorStop(1,'transparent');
+        context.globalAlpha = .66*flareEyes[k+2];
+        context.fillStyle = streak;
+        context.fillRect(x-width,y-side*.0017,width*2,side*.0034);
+      }
+      context.globalAlpha = 1;
       context.translate(cx,cy);
       if (dj && !reduce.matches) {
         context.save();
@@ -5161,6 +5294,7 @@ function createShaderProgram(gl, vertex, fragment) {
     }
     const paintDelta=paintedAt?Math.min(100,Math.max(0,now-paintedAt)):16;
     moveFlaps(paintDelta);
+    updateMechanics(now,paintDelta);
     updateLighting(now,paintDelta);
     updateActuators(now,paintDelta);
     updateCoolant(paintDelta);

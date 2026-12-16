@@ -257,15 +257,23 @@ window.kenFilaments = (() => {
       rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth;
   });
   labels.forEach(label => label.classList.add('ink'));
-  root.classList.add('arriving');
+  const curtain=document.createElement('style');
+  curtain.textContent='main,.light,#rig,#gravity{visibility:hidden!important}';
+  document.head.append(curtain);
 
-  const start = performance.now();
+  let start = performance.now();
   window.dispatchEvent(new CustomEvent('ken-start',{detail:start}));
   const firstLetter = 2370;
   const initialWidth = innerWidth;
   const initialHeight = innerHeight;
   let run;
-  const timer = setTimeout(finish,3890);
+  let timer = setTimeout(()=>{
+    start=performance.now();
+    root.classList.add('arriving');
+    curtain.remove();
+    timer=setTimeout(finish,3890);
+    beginText();
+  },3000);
   window.addEventListener('pointerdown',finish);
   window.addEventListener('keydown',finish);
   window.addEventListener('resize',onResize);
@@ -283,6 +291,7 @@ window.kenFilaments = (() => {
 
   function finish() {
     clearTimeout(timer);
+    curtain.remove();
     run?.cancel();
     root.classList.remove('arriving');
     labels.forEach(label => {
@@ -318,7 +327,7 @@ window.kenFilaments = (() => {
     });
   }
 
-  try { prepare(); } catch(error) {
-    console.warn('Using the text mask alone.',error);
+  function beginText(){try { prepare(); } catch(error) {
+    console.warn('Using the text mask alone.',error); }
   }
 })();

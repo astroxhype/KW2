@@ -721,8 +721,8 @@ function createShaderProgram(gl, vertex, fragment) {
       return;
     }
     if(!hero.motion && surface.animate){
-      const frames=Array.from({length:157},(_,i)=>{
-        const at=.36+i/60;
+      const frames=Array.from({length:313},(_,i)=>{
+        const at=.36+i/120;
         return {transform:homeTransform(at,1-ramp(at,.31,1.93))};
       });
       hero.motion=surface.animate(frames,{duration:2600,fill:'both',easing:'linear'});
@@ -5339,7 +5339,7 @@ function createShaderProgram(gl, vertex, fragment) {
     if(p.window<480 || p.samples.length<4)return;
     const samples=p.samples.sort((a,b)=>a-b);
     const low=samples[Math.floor(samples.length*.12)],mid=samples[samples.length>>1];
-    if(low>=2.5)p.interval=Math.min(p.interval,low);
+    if(low>=2.5)p.interval=Math.max(frameInterval,Math.min(p.interval,low));
     const dropped=samples.filter(x=>x>p.interval*1.42).length/samples.length;
     const busy=mid>p.interval*1.32 || dropped>.17 || p.cost>p.interval*.89;
     p.slow=busy?p.slow+p.window:0;
@@ -5356,6 +5356,7 @@ function createShaderProgram(gl, vertex, fragment) {
     p.window=0;p.samples.length=0;
   }
   function resetPacing(){
+    nextRender=0;
     pacing.samples.length=0;
     pacing.interval=1000/60;
     pacing.window=pacing.stable=pacing.slow=pacing.cost=0;
@@ -5377,15 +5378,21 @@ function createShaderProgram(gl, vertex, fragment) {
     paint = software.render;
   }
 
-  const introInterval=1000/60;
-  let nextIntroFrame=0;
+  const frameInterval=1000/120;
+  let nextRender=0;
+  function frameDue(now){
+    if(reduce.matches || !nextRender || now-nextRender>frameInterval*2){
+      nextRender=now+frameInterval;
+      return true;
+    }
+    if(now+.6<nextRender)return false;
+    nextRender+=frameInterval*(1+Math.floor((now+.6-nextRender)/frameInterval));
+    return true;
+  }
   function draw(now) {
     frame = null;
     if (document.hidden) return;
-    if(hero && !reduce.matches){
-      if(now+.5<nextIntroFrame){restart();return;}
-      nextIntroFrame=(nextIntroFrame && now-nextIntroFrame<introInterval*.5 ? nextIntroFrame : now)+introInterval;
-    }else nextIntroFrame=0;
+    if(!frameDue(now)){restart();return;}
     const dt = previous ? Math.max(0,Math.min(250,now-previous)) : 0;
     previous = Math.max(previous,now);
     const started=performance.now();

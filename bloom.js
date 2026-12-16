@@ -3064,7 +3064,7 @@ function createShaderProgram(gl, vertex, fragment) {
       float housingD = length(max(cut,0.))+min(max(cut.x,cut.y),0.)-.018;
       float edge = 1.-smoothstep(.0,.011,abs(housingD));
       if (showHousing) {
-        metal += vec3(.27,.28,.31)*edge*smoothstep(.01,.044,-q.y);
+        metal += vec3(.27,.28,.31)*edge*smoothstep(.01,.044,-q.y)*mix(.06,1.,smoothstep(.01,.75,opening));
         metal = mix(metal,vec3(.012,.014,.019),1.-smoothstep(-pixel,pixel,housingD));
       }
       vec2 slot = q - vec2(side*.029*gaze.x,.016*gaze.y)*(throughLens ? .5 : 1.);
@@ -3216,19 +3216,19 @@ function createShaderProgram(gl, vertex, fragment) {
         float reflection=bell(arc,.012)*(.46+.54*bell(q.x+.11*tiltView,.076));
         float grain=sin((depth-crown)*1140.)*(1.-smoothstep(.001,.003,aa));
         float satin=(.068+.19*reflection+.009*grain)*(1.-.14*leaf);
-        vec3 steelHue=vec3(.65,.76,.91);
+        vec3 steelHue=vec3(.108,.112,.119);
         vec3 plate=steelHue*(satin*(1.-.72*kerf)+.13*polish);
         plate=mix(plate,steelHue*(.026+.16*runner),track);
         plate*=.46+.54*seat;
         plate*=1.-.73*gasket;
         float glintLobe=bell(q.x-.084*cam+.16*tiltView,.029);
-        plate+=steelHue*edge*(.19+.37*glintLobe);
-        plate+=ink*energy*(edge*.39+.11*bell(depth-.006,.011)+.047*runner);
+        plate+=steelHue*edge*(.08+.12*glintLobe);
+        plate+=ink*energy*(edge*.12+.022*bell(depth-.006,.011)+.008*runner);
         metal*=1.-.71*bell(depth+.003,.007)*seat;
         metal = mix(metal,throughLens ? vec3(0.) : plate,mask);
         if (!throughLens && opening < .24) {
           float remnant = (side < 0. ? residual.x : residual.y)*(1.-smoothstep(.01,.24,opening));
-          metal += ink*remnant*lower*(.29*bell(housingD+.003,.004)+.074*bell(housingD+.006,.016));
+          metal += ink*remnant*lower*(.064*bell(housingD+.003,.004)+.012*bell(housingD+.006,.016));
         }
       }
       return metal;
@@ -4978,8 +4978,8 @@ function createShaderProgram(gl, vertex, fragment) {
           const mill = 1-ramp(Math.abs(depth-.012),.001,.004);
           const occlusion = ramp(-socket,0,.012);
           const seam=Math.min(Math.abs(depth-.038-.49*u*u),Math.abs(v-.066+.045*Math.cos(exposure*Math.PI/2)));
-          const plate=(16+42*reflection+bevel*53-9*mill-12*bell(seam,.002)+18*bell(Math.abs(u)-.093,.002))*(.55+.45*occlusion)*(.68+.32*reveal);
-          const edgeLight=106*bevel*eyeFlux[eye]+66*afterLight[eye]*bell(socket+.003,.005)*ramp(-v,.02,.05)*(1-ramp(exposure,.01,.24));
+          const plate=(3+6*reflection+bevel*5-2*mill-2*bell(seam,.002)+3*bell(Math.abs(u)-.093,.002))*(.55+.45*occlusion)*(.68+.32*reveal);
+          const edgeLight=30*bevel*eyeFlux[eye]+14*afterLight[eye]*bell(socket+.003,.005)*ramp(-v,.02,.05)*(1-ramp(exposure,.01,.24));
           pixels[index] = plate*.8+edgeLight*center[0];
           pixels[index+1] = plate*.89+edgeLight*center[1];
           pixels[index+2] = plate+edgeLight*center[2];

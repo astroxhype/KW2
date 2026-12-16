@@ -1208,10 +1208,12 @@ function createShaderProgram(gl, vertex, fragment) {
       const extensionPose = dj || outro ? .146*armDance[i]+beatLift : idle+breathing;
       const target = hero ? .085*stretch : Math.min(.17,.169*napArms[i]+.165*stretch+
         (1-doze)*(extensionPose+load)+.155*hold+.132*tap+.16*recoil+armBoost(i,now));
+      const stiffness = hero ? 520 : 520+42*Math.cos(i*2.4);
+      const damping = hero ? 24 : 24+2.1*Math.sin(i*2.4);
       let v = speeds[i], p = travel[i];
       let sleeve = collars[i*2], speed = collarVelocity[i];
       for (let step=0; step<steps; step++) {
-        v += ((target-p)*520-v*24)*h;
+        v += ((target-p)*stiffness-v*damping)*h;
         p += v*h;
         if (p<0 || p>.17) {
           p = Math.max(0,Math.min(.17,p));
@@ -2098,7 +2100,8 @@ function createShaderProgram(gl, vertex, fragment) {
       power += (flicker-power)*wakeBlend;
     }
     const breathing = still ? 0 : Math.sin(t*1.64)*(1-sleepBlend);
-    faceState.power = power*(1+.034*breathing+.18*bass+.09*sparkle);
+    const mood = .11*reaction+.15*flick-.18*squint-.09*skeptic+.08*expressionProgress;
+    faceState.power = power*(1+.034*breathing+.18*bass+.09*sparkle+mood*(1-sleepBlend));
 
     const settle = beat(tap,.33,.52,.55,.89);
     const roll = .15+.038*Math.sin(t*.98)+.13*pose.x+.14*pulse-.035*settle+
@@ -4234,6 +4237,55 @@ function createShaderProgram(gl, vertex, fragment) {
       exposure[i] = i<155 ? i : 255-100*Math.exp((155-i)/100);
     }
     let sweepX = 0, sweepY = 0;
+    // Cache the fixed studio lights in view-normal space. The normals rotate
+    // with the mesh, so the reflections move without tracing per-pixel rays.
+    function studioMap(metal) {
+      const table = new Float32Array(256*256);
+      const f0 = metal ? .53 : .045;
+      const rough = metal ? .36 : .22;
+      const alpha2 = rough**4;
+      const k = (rough+1)**2/8;
+      for (let row=0;row<256;row++) {
+        for (let col=0;col<256;col++) {
+          const x = col/127.5-1, y = row/127.5-1;
+          const z = Math.sqrt(Math.max(0,1-x*x-y*y));
+          const rx = 2*x*z, ry = 2*y*z;
+          const facing = Math.max(0,-.48*x+.64*y+.6*z);
+          // GGX distribution, Smith visibility and Schlick Fresnel.
+          const nh = Math.max(0,(-.48*x+.64*y+1.6*z)/Math.sqrt(3.2));
+          const distribution = alpha2/(Math.PI*(1+(alpha2-1)*nh*nh)**2);
+          const visibility = .25/((z*(1-k)+k)*(facing*(1-k)+k));
+          const fresnel = f0+(1-f0)*(1-Math.sqrt(.8))**5;
+          const key = distribution*visibility*fresnel*facing;
+          const edge = f0+(1-f0)*(1-z)**5;
+          const width = metal ? .14 : .07;
+          const window = bell(rx+.67-.21*ry,width)*ramp(ry,-.52,.18);
+          const ceiling = bell(ry-.76,.095)*bell(rx+.12,.58);
+          const returnLight = bell(rx-.82,.075)*bell(ry+.23,.56);
+          const floor = bell(ry+.65,.19)*.09;
+          const room = .014+.043*Math.max(0,ry)+window*1.23+ceiling+returnLight*.59+floor;
+          const diffuse = metal ? 0 : .0018+.006*facing;
+          table[row*256+col] = 255*Math.sqrt(diffuse+edge*room+.11*key);
+        }
+      }
+      return table;
+    }
+    const titanium = studioMap(true);
+    const ceramicCoat = studioMap(false);
+    const armFinish = new Float32Array(8);
+    const eyeLip = new Float32Array(2);
+    const hingeTilt = new Float32Array(2);
+    const eyeFlux = new Float32Array(2);
+    function prepareLighting() {
+      for (let i=0;i<8;i++) armFinish[i] = travel[i]/.17;
+      for (let i=0;i<2;i++) {
+        const angle = (1-shutter[i])*Math.PI/2;
+        eyeLip[i] = .058-.116*Math.cos(angle);
+        hingeTilt[i] = .046*Math.sin(2*angle);
+        eyeFlux[i] = faceState.power*ramp(1-shutter[i],.01,.46);
+      }
+    }
+
     const shutter = [0,0], velocity = [0,0];
     // Damped hinge with magnetic pull near the closed stop.
     function moveFlaps(dt) {
@@ -4347,20 +4399,18 @@ function createShaderProgram(gl, vertex, fragment) {
       const pixels = radiance;
       const rim = (1-nz)**3;
       const rx = 2*nx*nz, ry = 2*ny*nz;
-      const strip = Math.max(0,1-Math.abs(rx+.74)*6)*Math.max(0,1-Math.abs(ry-.28)*1.4);
       const sky = Math.max(0,ry);
-      const highlight = Math.max(0,1-Math.abs(ry-.76)*7)*Math.max(0,1-Math.abs(rx+.25)*1.8);
-      // Reflect the moving studio lights off brushed metal and a ceramic face.
       const ceramic = !part && !glasses;
+      const material = ceramic ? ceramicCoat : titanium;
       const grainLine = (y-.21*x)*210;
-      const grain = Math.sin(grainLine+.36*Math.sin(63*x))*Math.sin(grainLine*.29);
-      const roughness = ceramic ? .16 : .32+.042*grain;
-      const fresnel = .045+.955*rim;
-      const panel = rx*sweepX+ry*sweepY;
-      const specular = roughness*roughness/(roughness*roughness+22*(panel-.49)**2);
-      const movingLight = specular*(.2+.8*sky)*(ceramic ? 54 : 95);
-      let steel = (ceramic ? 11 : 21)+sky*sky*64+strip*106+highlight*85+fresnel*126+movingLight;
-      if (!ceramic) steel *= 1+.043*grain;
+      const grain = ceramic ? 0 : Math.sin(grainLine+.36*Math.sin(63*x))*Math.sin(grainLine*.29);
+      const col = Math.max(0,Math.min(255,Math.round(127.5*(1+nx))));
+      const row = Math.max(0,Math.min(255,Math.round(127.5*(1+ny)+grain*1.45)));
+      const panelOffset = rx*sweepX+ry*sweepY-.49;
+      const width = ceramic ? .0007 : .004;
+      const movingLight = width/(width+panelOffset*panelOffset)*(.26+.74*sky);
+      let steel = material[256*row+col]+movingLight*(ceramic ? 54 : 94)+rim*35;
+      if (!ceramic) steel *= 1+.06*grain;
       let light = Math.max(0,-ry)*.2+Math.max(0,nx-ny)*rim*.88;
       light += Math.max(0,nx-.77)*2*Math.max(0,1-Math.abs(ny));
       let white = 0;
@@ -4467,6 +4517,12 @@ function createShaderProgram(gl, vertex, fragment) {
         const heat = actuators[sector*4+2], open = ramp(actuators[sector*4+3],.01,.42);
         if (part%3===1) {
           light += (1-ramp(along,.689,.736))*open*(.31+.52*heat);
+          // Turned edges and a recessed channel follow each telescoping tip.
+          const channel = along-.79;
+          steel *= 1-.6*bell(channel,.007);
+          steel += (18+28*sky)*bell(channel-.011,.005);
+          const piston = bell(across-.067,.013)*armFinish[sector];
+          steel += piston*(36+54*bell(along-.71+travel[sector]*.48,.017));
         } else if (part%3===2) {
           const lateral=y*axes[sector][0]-x*axes[sector][1];
           const u=lateral/.15,v=(along-.766)/.084,q=lateral/.084,k=sector*4;
@@ -4603,27 +4659,46 @@ function createShaderProgram(gl, vertex, fragment) {
           v -= .15*u;
           u -= .38*v;
         } else if (Math.abs(u)<.11 && Math.abs(v)<.052) steel = 4*reveal;
-        const open = faceState.lids[left ? 0 : 1];
-        const travel = 1-shutter[left ? 0 : 1];
+        const eye = left ? 0 : 1;
         const socket = Math.hypot(Math.max(0,Math.abs(u)-.095),Math.max(0,Math.abs(v)-.036))-.018;
-        if (travel < 1 && socket < 0 && !glasses) {
-          const angle = travel*Math.PI/2;
-          const lip = .056-.114*Math.cos(angle)+.006*Math.sin(2*angle)*u/.11;
-          const depth = v-lip;
-          if (depth >= 0) {
-            const bevel = 1-ramp(Math.abs(depth-.003),.001,.006);
-            const reflection = Math.exp(-84*Math.abs(depth-.023-.44*u*u+.012*Math.sin(angle)));
-            const mill = 1-ramp(Math.abs(depth-.012),.001,.004);
-            const plate = (11+35*reflection+bevel*(58+42*open)-7*mill+2*grain)*reveal;
-            pixels[index] = plate*.76;
-            pixels[index+1] = plate*.86;
-            pixels[index+2] = plate;
-            pixels[index+3] = 255;
-            return true;
-          }
+        const lip = eyeLip[eye]+hingeTilt[eye]*u;
+        const depth = v-lip;
+        const exposure = 1-shutter[eye];
+        if (shutter[eye]>0 && socket<0 && depth>=0 && !glasses) {
+          // Foreshortening follows the actual hinge angle, with the axle behind the brow.
+          const bevel = 1-ramp(Math.abs(depth-.003),.001,.006);
+          const reflection = bell(depth-.024-.4*u*u+.015*exposure,.017);
+          const mill = 1-ramp(Math.abs(depth-.012),.001,.004);
+          const occlusion = ramp(-socket,0,.012);
+          const plate = (14+41*reflection+bevel*53-9*mill)*(.55+.45*occlusion)*reveal;
+          const edgeLight = 106*bevel*eyeFlux[eye]*reveal;
+          pixels[index] = plate*.8+edgeLight*center[0];
+          pixels[index+1] = plate*.89+edgeLight*center[1];
+          pixels[index+2] = plate+edgeLight*center[2];
+          pixels[index+3] = 255;
+          return true;
         }
         let pupilX = u-(left ? -1 : 1)*(glasses ? .0145 : .029)*gx;
         let pupilY = v-gy*(glasses ? .008 : .016);
+        let coverShine = 0, transmission = 1;
+        if (!glasses && socket<.006) {
+          // Elliptical polished cover. Refract the viewing ray into the recessed guide.
+          const sx = .26*u/.112, sy = .49*v/.054;
+          const inv = 1/Math.sqrt(1+sx*sx+sy*sy);
+          const vx = rotation[2]*(left ? -1 : 1), vy = rotation[5];
+          const incidence = Math.max(0,Math.min(1,(sx*vx+sy*vy+rotation[8])*inv));
+          const eta = 1/1.49;
+          const bend = (Math.sqrt(1-eta*eta*(1-incidence*incidence))-eta*incidence)*inv;
+          pupilX -= .012*(eta*vx+bend*sx);
+          pupilY -= .012*(eta*vy+bend*sy);
+          const reflectedX = 2*incidence*sx*inv-vx;
+          const reflectedY = 2*incidence*sy*inv-vy;
+          const fresnel = .039+.961*(1-incidence)**5;
+          const reflection = bell(reflectedY+.26*reflectedX-.39,.085)*bell(reflectedX,.64);
+          const streak = bell(reflectedX-.46*sweepX,.046)*bell(reflectedY-.18,.36);
+          coverShine = (28+620*reflection+450*streak)*fresnel*reveal;
+          transmission = 1-fresnel;
+        }
         let rippleGlow = 0;
         if (liquid && fx[2]>0) {
           const rippleScale = fx[2]/255;
@@ -4668,13 +4743,12 @@ function createShaderProgram(gl, vertex, fragment) {
           dist+=(glyph-dist)*expressionLED[1];
         }
         if (glasses) dist = Math.max(dist,.005-Math.abs(pupilX-.049-.46*pupilY));
-        let energy = faceState.power*ramp(open,.04,.30)*(glasses ? .82+.17*drive[0] : 1);
+        const shadow = shutter[eye] > 0 ? ramp(-depth,0,.014) : 1;
+        let energy = eyeFlux[eye]*transmission*shadow*(glasses ? .82+.17*drive[0] : 1);
         energy *= 1+.38*fx[1]+.24*rippleGlow;
-        const microX=.5+.5*Math.sin(pupilX*610+Math.sin(pupilY*43)*.7);
-        const microY=.5+.5*Math.sin(pupilY*760-vfx[1]*1.9);
-        const matrixRaw=.8+.2*microX*microY;
-        const matrix=matrixRaw+(1-matrixRaw)*expressionLED[1]*.72;
-        energy *= matrix*(.955+.045*Math.sin(pupilY*930-vfx[1]*7));
+        // A frosted light pipe merges the emitters into a single continuous strip.
+        const pattern = .965+.035*Math.cos(pupilX*368)*Math.cos(pupilY*220);
+        energy *= pattern+(1-pattern)*expressionLED[1];
         let bladeShade=0,bladeEdge=0;
         if(aperture>0){
           const irisX=pupilX/Math.max(lensWidth+corner,.001),irisY=pupilY/Math.max(lensHeight+corner,.001);
@@ -4716,20 +4790,30 @@ function createShaderProgram(gl, vertex, fragment) {
         const diffuser = 1-ramp(dist,-.002,.005);
         const glint = bell(glassY-.018-.005*sweepY,.004)*bell(curve-.42*sweepX,.54);
         const scratch = bell(glassY+.3*pupilX-.026,.0017)*bell(curve-.37,.18);
+        const reflector = bell(dist-.009,.005)*ramp(-glassY,-.01,.034);
         const guide = (1-expressionLED[1])*energy;
-        white += guide*(68*glint+18*scratch)*diffuser;
-        light += energy*(diffuser+.27*(1-ramp(dist,0,.08)));
+        if (!glasses && socket<0) {
+          const recess = bell(dist-.004,.005);
+          steel += (1-diffuser)*(16+38*reflector)*(1-.88*recess)*reveal;
+        }
+        const caustic = bell(glassY+.026-.009*curve*curve,.005);
+        white += coverShine*shadow + guide*((53*glint+19*scratch)*diffuser+62*reflector);
+        light += guide*(.27*reflector+.14*caustic*bell(curve,.95));
+        const edgeFade = ramp(dist,-.018,.002);
+        light += energy*(diffuser*(.84-.28*edgeFade)+.11*(1-ramp(dist,0,.08)));
         if (!glasses && socket>0) {
           const reflected = bell(socket-.007,.022)*ramp(-v,.01,.065);
-          light += guide*.48*reflected;
+          light += guide*.12*reflected;
           steel *= 1-.34*bell(socket-.016,.013)*ramp(v,.016,.053);
         }
         if (!glasses) {
           const outside = Math.max(0,dist);
           const bounce = Math.exp(-128*Math.abs(socket-.004))*(.12+.63*ramp(-v,.012,.061));
-          light += energy*(1-expressionLED[1])*(.22/(1+1050*outside*outside)+bounce);
+          const spill = .18/(1+860*outside*outside);
+          const wall = ramp(-v,.014,.078)*bell(socket-.015,.049);
+          light += guide*(spill+.34*bounce+.12*wall);
         }
-        white += energy*90*(1-ramp(dist,0,.006));
+        white += energy*58*(1-ramp(dist,-.012,.002));
         if (glasses && Math.abs(dist-.035)<.004) light += faceState.hud[1];
       }
 
@@ -4812,11 +4896,11 @@ function createShaderProgram(gl, vertex, fragment) {
       haze.putImageData(sample,0,0);
       context.save();
       context.globalCompositeOperation = 'lighter';
-      context.globalAlpha = .21+.12*bass;
+      context.globalAlpha = .14+.10*bass;
       context.drawImage(glow,0,0,width,height);
       veil.clearRect(0,0,diffuse.width,diffuse.height);
       veil.drawImage(glow,0,0,diffuse.width,diffuse.height);
-      context.globalAlpha = .48+.16*bass;
+      context.globalAlpha = .33+.14*bass;
       context.drawImage(diffuse,0,0,width,height);
       context.globalAlpha = 1;
       const cx = side*.5*(1+faceState.offset[0]);
@@ -4869,6 +4953,7 @@ function createShaderProgram(gl, vertex, fragment) {
       moveFlaps(Math.min(100,Math.max(0,previous-paintedAt)));
       radiance.fill(0);
       depth.fill(-Infinity);
+      prepareLighting();
       rasterize(shell,false);
       if (shadeAlpha > 0 && !flight.active) rasterize(shield,true);
       const buffer = image.data;

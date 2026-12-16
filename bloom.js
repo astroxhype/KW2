@@ -862,16 +862,26 @@ function createShaderProgram(gl, vertex, fragment) {
         case 9: x=-s+.55*lock;y=.85*arc*Math.sin(theta*.65);z=.54*s;break;
         case 10: x=.33*turn;y=-pulse+lock;z=.35*turn;break;
       }
-      faceState.tilt[0]+=.18*x;
-      faceState.tilt[2]+=.14*z;
-      faceState.tilt[1]+=.125*y+.095*beat(e,1.99,2.34,2.44,3.04);
-      faceState.gaze[0]=.48*x;
-      faceState.gaze[1]=-.35*y;
-      const stagger=cues[openingID][3];
+      // Let the eyes lead, then let the chassis reluctantly follow.
+      const lead=cues[openingID][3]<0?1:0, sign=lead?1:-1;
+      const dismiss=beat(e,.08,.52,.88,1.46);
+      const inspect=beat(e,.82,1.25,1.46,1.89);
+      const challenge=beat(e,1.53,1.92,2.13,2.38);
+      const chin=beat(e,2.34,2.75,3.02,3.29);
+      const glance=beat(e,.14,.39,.73,.92)-.46*beat(e,.87,1.02,1.34,1.55);
+      faceState.tilt[0]+=.082*x+.153*sign*dismiss;
+      faceState.tilt[2]+=.14*sign*(dismiss-.66*challenge)+.048*z;
+      faceState.tilt[1]+=.063*y-.106*inspect+.16*chin;
+      faceState.gaze[0]=.22*x+.68*sign*glance;
+      faceState.gaze[1]=-.52*inspect+.27*challenge-.22*chin;
       for(let j=0;j<2;j++){
-        const delay=Math.max(0,(j?1:-1)*stagger);
-        const lag=(openingID===3||openingID===5||openingID===9)?delay*.52:0;
-        faceState.lids[j]=ramp(e,.055+delay,.38+delay)*(1-beat(e,2.05-lag,2.21-lag,2.38+lag,2.62+lag));
+        const first=j===lead;
+        const open=first?ramp(e,.07,.43):ramp(e,.76,1.07);
+        const brow=first?.363-.065*inspect:.312+.089*inspect;
+        const slit=brow-(first?.087:.021)*challenge;
+        const shut=1-ramp(e,first?2.07:1.98,2.21);
+        const relight=ramp(e,first?2.38:2.43,first?2.54:2.61);
+        faceState.lids[j]=open*slit*shut+relight*(.298+.052*chin+.702*ramp(e,2.94,3.29));
       }
     }
     faceState.charge*=release;
@@ -3134,19 +3144,23 @@ function createShaderProgram(gl, vertex, fragment) {
         if(openingID==5)path=.5+.46*x*side;
         if(openingID==6)path+=.12*uvEye.y*sin(x*4.);
         if(openingID==8)path+=.06*sin(17.*x);
-        float run=t<2.22?smoothstep(.18,.98,t):smoothstep(2.36,2.81,t);
+        float run=t<2.22?smoothstep(.09,.54,t):smoothstep(2.33,2.66,t);
         float deltaGuide=run*1.36-.18-path;
         float passed=smoothstep(-.055,.055,deltaGuide);
         float tip=bell(deltaGuide,.074);
-        float fill=t<2.22?smoothstep(.72,1.39,t):smoothstep(2.48,2.84,t);
-        float hot=bell(t-1.36,.105)+bell(t-2.77,.138);
+        float fill=t<2.22?(.52+.48*smoothstep(.72,1.39,t)):smoothstep(2.48,2.84,t);
+        float hot=.49*bell(t-1.07,.084)+bell(t-2.65,.11);
         float beam=bell(uvEye.y,.062+.18*fill+.15*hot);
         float lipLight=bell(lens+.0025,max(pixel,.0019));
-        float sweep=bell(x-(-1.4+2.8*smoothstep(1.31,2.04,t)),.13);
+        float track=side*(2.+x)-.32*uvEye.y;
+        float sweep=bell(track-mix(-3.8,3.8,smoothstep(1.39,2.01,t)),.23);
+        float notch=bell(uvEye.y+.32,.09)*bell(x-.24,.66);
+        float steelFlash=bell(track-mix(3.7,-3.7,smoothstep(2.54,3.02,t)),.34);
+        metal+=blendIn*energy*(.36*sweep+.56*steelFlash)*vec3(.78,.91,1.)*smoothstep(.001,.009,-housingD);
         vec3 hue=mix(edgeA,edgeB,clamp(.5+.48*x,0.,1.));
         vec3 filament=mix(hue,vec3(1.),.66);
         float envelope=blendIn*energy*passed;
-        metal+=envelope*(hue*lipLight*.69+filament*lit*(beam*(.83+.42*hot)+sweep*.56));
+        metal+=envelope*(hue*lipLight*.69+filament*lit*(beam*(.59+.57*hot)+notch*.33+sweep*.58));
         metal+=blendIn*energy*tip*(filament*lit*(.38+1.26*beam)+hue*lipLight);
         core=mix(core,hue,.66*blendIn);
         energy*=mix(1.,passed*(.045+.46*fill+.29*hot),blendIn);
@@ -3219,6 +3233,12 @@ function createShaderProgram(gl, vertex, fragment) {
         float recess = smoothstep(.0,.014,-housingD);
         vec3 plate = vec3(.45,.54,.66)*(.023+.105*reflection+.026*recess);
         plate += bevel*(vec3(.14,.17,.21)+ink*.36*energy);
+        if(ignitionAge>=0.){
+          float edgeWash=bell(depth-.006,.008);
+          float glintPos=side*(.173+q.x)-.38*depth;
+          float glintLine=bell(glintPos-mix(-.32,.32,smoothstep(1.39,2.01,ignitionAge)),.023);
+          plate+=ink*energy*(.29*edgeWash+.065*recess)+vec3(.61,.76,.94)*glintLine*(.16*recess+.69*bevel);
+        }
         metal *= 1.-.65*exp(-abs(depth)*170.)*recess;
         metal = mix(metal,throughLens ? vec3(0.) : plate,mask);
         if (!throughLens && opening < .24) {

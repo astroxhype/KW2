@@ -793,10 +793,10 @@ function createShaderProgram(gl, vertex, fragment) {
       const k = 4*i;
       flareEyes[k] = .5*(1+faceState.offset[0])+scale*(r[0]*x+r[3]*y+r[6]*z);
       flareEyes[k+1] = .5*(1+faceState.offset[1])+scale*(r[1]*x+r[4]*y+r[7]*z);
-      const alignment = bell(r[2]-sign*.145,.19)*bell(r[5]+.11,.29);
+      const alignment = .12+.88*bell(r[2]-sign*.145,.23)*bell(r[5]+.11,.32);
       const visible = ramp(r[8],.71,.94)*ramp(1-shutter[i],.33,.93)*(1-.82*shadeVisor);
       flareEyes[k+2] = reduce.matches ? 0 : alignment*visible*Math.min(1.3,faceState.power);
-      flareEyes[k+3] = sign*r[2]*.06;
+      flareEyes[k+3] = sign*(.21+.14*faceState.charge)+r[1]-.46*r[5];
     }
   }
   function updateSystems(now,dt){
@@ -889,6 +889,12 @@ function createShaderProgram(gl, vertex, fragment) {
     faceState.charge+=.52*beat(eyeTime,2.38,2.65,2.71,3.26);
     faceState.focus+=.63*beat(eyeTime,.75,1.13,1.65,2.12);
     faceState.power=bootEyes*(1.18+(faceState.power-1.18)*ramp(t,.54,1.31));
+    if(eyeTime<3.29 && !reduce.matches){
+      const e=eyeTime;
+      // A brief supply sag, then a smoother recovery under load.
+      faceState.power*=.79+.21*ramp(e,.58,1.25)-.19*bell(e-.38,.062)
+        -.105*bell(e-.61,.044)-.13*bell(e-2.57,.052)+.10*bell(e-2.78,.12);
+    }
   }
   const moodColors={knock:[1,.07,.032],copy:[.12,1,.47],sleep:[.63,.48,1]};
   // Each opening shares the docking clock. The sweep, eye tint and firing order vary.
@@ -3118,7 +3124,7 @@ function createShaderProgram(gl, vertex, fragment) {
       }
       float energy = transmission*smoothstep(.01,.46,opening)*(.92+.65*charge);
       energy *= power*(1.+.38*heartbeat+.24*rippleGlow);
-      float glow = exp(-max(lens,0.)*20.)*power*(1.+.58*heartbeat+.28*rippleGlow);
+      float glow = exp(-max(lens,0.)*29.)*power*(1.+.58*heartbeat+.28*rippleGlow);
       vec3 core = mix(pigment,vec3(1.),.37-.14*drive.x+.39*charge+.15*focus);
       core = mix(core,vec3(1.),.14*heartbeat);
       float delta = (slot.x/.074 - scan*side)*6.;
@@ -3130,6 +3136,20 @@ function createShaderProgram(gl, vertex, fragment) {
       float microY = .5+.5*sin(slot.y*760.-vfx.y*1.9);
       float matrix = mix(.8+.2*microX*microY,1.,glyph*.72);
       float scanTexture = .955+.045*sin(slot.y*930.-vfx.y*7.);
+      // Two reflected lines narrow along the length of the slanted guide.
+      if(lensMotor.x>.001 && !throughLens && housingD<.008 && glyph<.01){
+        float crossY=slot.y/halfSize.y;
+        float across=slot.x/halfSize.x;
+        float pull=lensMotor.y;
+        float spread=mix(.64,.035,pull);
+        float widthGuide=max(pixel/halfSize.y,mix(.19,.082,pull));
+        float caustics=bell(abs(crossY+.055*across)-spread,widthGuide);
+        float pupilWeight=lensMotor.x*energy;
+        float cut=1.-smoothstep(.70,1.,abs(across));
+        core=mix(core,ink,.48*lensMotor.x);
+        metal+=pupilWeight*lit*(.42+.52*lensMotor.z)*caustics*mix(ink,vec3(1.),.7)*(.58+.42*cut);
+        energy*=1.-lensMotor.x*(.34+.19*abs(clamp(crossY,-1.,1.)))*lit;
+      }
       float lensEdge = exp(-abs(lens)*95.);
       metal += vec3(.55,.75,1.)*lensEdge*energy*.075;
       metal += ink*glow*energy*(throughLens ? .14+.12*drive.x : .29);
@@ -3183,7 +3203,7 @@ function createShaderProgram(gl, vertex, fragment) {
         metal*=1.-.22*min(weight,1.)*lit*smoothstep(.22,.94,abs(v));
         metal+=weight*(silver*(upper*(.16+.81*lead)+lowerRail*(.12+.64*echo)+.35*sheen)
           +ink*.38*bell(lens-.003,railWidth)*lead
-          +silver*seam*(.13+facetDrive.x*lensMotor.z));
+          +silver*seam*(.06+.35*facetDrive.x*lensMotor.z));
       }
 
       // The upper flap parks completely behind the brow between closures.
@@ -4242,7 +4262,27 @@ function createShaderProgram(gl, vertex, fragment) {
         }`);
       const rays = program(`
         uniform vec2 focus;
+        uniform vec4 leftEye,rightEye;
+        uniform vec3 beamState;
+        float shaft(vec4 eye,float side){
+          vec2 p=uv-eye.xy;
+          float d=p.x*side;
+          if(d<-.016 || eye.z<.002)return 0.;
+          float range=max(d,0.);
+          float width=.012+range*mix(.38,.165,beamState.x);
+          float slope=eye.w-.10*side;
+          float y=(p.y-p.x*slope)/width;
+          float softness=exp(-y*y*1.45);
+          float filaments=.72+.21*cos(y*8.+beamState.z)+.07*cos(y*19.-beamState.z);
+          float beam=softness*filaments+.28*exp(-y*y*16.);
+          return beam*eye.z*exp2(-range*5.6)*smoothstep(-.016,.044,d);
+        }
         void main() {
+          float scatter=0.;
+          if(beamState.y>0.){
+            scatter=shaft(leftEye,-1.)+shaft(rightEye,1.);
+            if(beamState.y>=1.){color=vec4(vec3(scatter),1.);return;}
+          }
           vec2 march = (uv-focus)*(.62/28.);
           vec2 p = uv;
           float decay = 1.;
@@ -4253,7 +4293,7 @@ function createShaderProgram(gl, vertex, fragment) {
             sum += c*smoothstep(.08,.4,peak(c))*decay;
             decay *= .935;
           }
-          color = vec4(sum*.1,1.);
+          color = vec4(mix(sum*.1,vec3(scatter),beamState.y),1.);
         }`);
       const composite = program(`
         uniform sampler2D bloom;
@@ -4266,8 +4306,8 @@ function createShaderProgram(gl, vertex, fragment) {
         vec3 lensFlare(vec4 emitter) {
           if (emitter.z<.003) return vec3(0.);
           vec2 p = uv-emitter.xy;
-          float line = abs(p.y+.022*p.x);
-          float streak = exp(-line*380.-abs(p.x)*12.);
+          float line = abs(p.y-.075*emitter.w*p.x);
+          float streak = exp(-line*510.-abs(p.x)*14.);
           vec2 ghost = p+(.5+emitter.w)*(emitter.xy-.5);
           float halo = exp(-abs(length(ghost)-.039)*244.);
           return emitter.z*(streak*mix(tint,vec3(1.),.56)*.68+halo*vec3(.034,.058,.083));
@@ -4390,9 +4430,11 @@ function createShaderProgram(gl, vertex, fragment) {
           for (let i = depth-2; i >= 0; i--) pass(up,u[i],{source:i === depth-2 ? d[i+1] : u[i+1],base:d[i]});
           pass(streak,chain.streak[0],{source:d[1]},{stride:1.6,isolate:1});
           pass(streak,chain.streak[1],{source:chain.streak[0]},{stride:7,isolate:0});
-          pass(rays,chain.rays,{source:d[1]},{focus});
+          const beamGain=hero && !reduce.matches ? 1-ramp(bootAge,.33,.63) : 0;
+          pass(rays,chain.rays,{source:d[1]},{focus,leftEye,rightEye,
+            beamState:[eyeTime<2.2?ramp(eyeTime,.62,1.34):ramp(eyeTime,2.36,2.73),beamGain,Math.min(eyeTime,4)*1.9]});
           pass(composite,null,{source:scene,bloom:u[0],flare:chain.streak[1],shafts:chain.rays},
-            {strength:[moving?.21:.135,1.1*flare,.27*flare],
+            {strength:[moving?.21:.135,(1.1-.54*beamGain)*flare,.27*flare+(.72-.27*flare)*beamGain],
               rhythm:[Number(!!dj && !reduce.matches),beats*.095+.41*Math.sin(elapsed*.95),bounce],tint,focus,leftEye,rightEye});
           gl.activeTexture(gl.TEXTURE0);
           gl.enable(gl.DEPTH_TEST);

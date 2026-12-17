@@ -291,25 +291,7 @@ function createShaderProgram(gl, vertex, fragment) {
       };
       resize();
       addEventListener('resize', resize);
-      const drops = [], flakes = [], motes = [], banks = [], splashes = [];
-      // Pixel-accurate silhouette: the rendered mascot is downscaled into a
-      // small alpha mask so rain impacts land exactly on the visible metal.
-      const MASKW = 96, MASKH = 64;
-      const maskCv = document.createElement('canvas');
-      maskCv.width = MASKW; maskCv.height = MASKH;
-      const maskCx = maskCv.getContext('2d',{willReadFrequently:true});
-      let mask = null, maskRect = null, maskAt = 0;
-      const captureMask = () => {
-        try {
-          if (typeof canvas==='undefined' || !canvas || canvas.hidden) return;
-          const r = canvas.getBoundingClientRect();
-          if (r.width<4 || r.height<4) return;
-          maskCx.clearRect(0,0,MASKW,MASKH);
-          maskCx.drawImage(canvas,0,0,MASKW,MASKH);
-          mask = maskCx.getImageData(0,0,MASKW,MASKH).data;
-          maskRect = r;
-        } catch {}
-      };
+      const flakes = [], motes = [], banks = [];
       // Lightning: midpoint-displacement bolts with branches, flicker and a
       // scene-wide flash. Stored as a live bolt with a short lifetime.
       let bolt = null, boltAt = -Infinity, nextBolt = 4000+Math.random()*5000;
@@ -348,32 +330,14 @@ function createShaderProgram(gl, vertex, fragment) {
         boltAt = performance.now();
         bolt = makeBolt(W*(.2+Math.random()*.6));
       };
-      const hitsMetal = (x,y) => {
-        if (!mask || !maskRect) return false;
-        const mx = Math.floor((x-maskRect.left)/maskRect.width*MASKW);
-        const my = Math.floor((y-maskRect.top)/maskRect.height*MASKH);
-        if (mx<0 || my<0 || mx>=MASKW || my>=MASKH) return false;
-        return mask[(my*MASKW+mx)*4+3]>40;
-      };
       const bloomEl = document.querySelector('#bloom');
-      let silhouette = null;
       const setBeam = v => { envShared.beam = v; };
-      let colliders = [];
       const measure = () => {
         if (!bloomEl) return;
         const r = bloomEl.getBoundingClientRect();
         const skylineTop = innerHeight - H;
         setBeam({x:r.left+r.width*.5,y:r.top+r.height*.38-skylineTop,rx:r.width*.85,ry:r.height*.9});
-        colliders = [];
         if (r.width<4) return;
-        const pos = [0,0];
-        for (const [ax,ay] of axes) {
-          projectMascotPoint(pos,ax*.77,ay*.77,.1);
-          colliders.push({x:pos[0],y:pos[1]-skylineTop,r:r.width*.115});
-        }
-        projectMascotPoint(pos,0,0,0);
-        colliders.push({x:pos[0],y:pos[1]-skylineTop,r:r.width*.27});
-        silhouette = colliders[0];
       };
       setTimeout(measure, 800);
       addEventListener('resize', measure);
@@ -386,7 +350,6 @@ function createShaderProgram(gl, vertex, fragment) {
         last = now;
         if (!W) return;
         const cond = weatherNow[0], frost = weatherNow[1], heat = weatherNow[2], wind = weatherNow[3];
-        if (now-maskAt>120) { maskAt = now; captureMask(); }
         cx.clearRect(0,0,W,H);
         // fog banks: broad soft masses sliding horizontally with the wind
         const foggy = Math.max(cond*.55,frost*.3);
@@ -445,71 +408,6 @@ function createShaderProgram(gl, vertex, fragment) {
           bolt = null;
         }
 
-        // rain streaks, slanted by the wind
-        if (cond>.2 && frost<.5) {
-          const want = Math.floor(cond*230);
-          while (drops.length<want) drops.push({x:Math.random()*W,y:Math.random()*H-H,v:520+Math.random()*300});
-          while (drops.length>want) drops.pop();
-          cx.lineWidth = 1;
-          const slant = 8+wind*85;
-          cx.strokeStyle = 'rgba(165,200,235,.34)';
-          cx.beginPath();
-          const lit = [];
-          for (const d of drops) {
-            d.y += d.v*dt;
-            d.x += slant*dt*.8;
-            let hit = hitsMetal(d.x,d.y);
-            if (!hit && !mask) {
-              for (const c of colliders) {
-                const dx = d.x-c.x, dy = d.y-c.y;
-                if (dx*dx+dy*dy < c.r*c.r) { hit = true; break; }
-              }
-            }
-            if (hit) {
-              // Impact: the drop dies on the shell as a splash of micro-drops.
-              for (let k=0;k<4;k++) splashes.push({x:d.x,y:d.y,vx:(Math.random()-.5)*110,vy:-40-Math.random()*95,life:.34+Math.random()*.16,t:0});
-              if (splashes.length>180) splashes.splice(0,splashes.length-180);
-              d.y = -20-Math.random()*40; d.x = Math.random()*W;
-              continue;
-            }
-            if (d.y>H+30) { d.y = -20-Math.random()*40; d.x = Math.random()*W; }
-            const len = 9+d.v*.02;
-            if (envShared.beam) {
-              const bx = (d.x-envShared.beam.x)/envShared.beam.rx, by = (d.y-envShared.beam.y)/envShared.beam.ry;
-              if (bx*bx+by*by < 1) { lit.push([d.x,d.y,slant,len]); continue; }
-            }
-            cx.moveTo(d.x,d.y);
-            cx.lineTo(d.x-slant*.11,d.y-len);
-          }
-          cx.stroke();
-          // Drops crossing the headlight beam flare up.
-          if (lit.length) {
-            cx.strokeStyle = 'rgba(205,232,255,.8)';
-            cx.beginPath();
-            for (const [x,y,sl,len] of lit) {
-              cx.moveTo(x,y);
-              cx.lineTo(x-sl*.11,y-len);
-            }
-            cx.stroke();
-          }
-          // Splash micro-drops bounce and die fast.
-          if (splashes.length) {
-            cx.strokeStyle = 'rgba(215,238,255,.85)';
-            cx.lineWidth = 1.4;
-            cx.beginPath();
-            for (let i=splashes.length-1;i>=0;i--) {
-              const p = splashes[i];
-              p.t += dt;
-              if (p.t>p.life) { splashes.splice(i,1); continue; }
-              p.vy += 640*dt;
-              p.x += p.vx*dt;
-              p.y += p.vy*dt;
-              cx.moveTo(p.x,p.y);
-              cx.lineTo(p.x-p.vx*.016,p.y-p.vy*.016);
-            }
-            cx.stroke();
-          }
-        } else drops.length = 0;
         // snow flurries
         if (frost>.2) {
           const want = Math.floor(frost*150);
@@ -2068,18 +1966,15 @@ function createShaderProgram(gl, vertex, fragment) {
 
   function startExpression(t) {
     const choice = Math.random();
-    expressionType = choice < .2 ? 1 : choice < .4 ? 2 : choice < .6 ? 3 :
-      choice < .76 ? 4 : choice < .88 ? 5 : 6;
+    expressionType = choice < .25 ? 1 : choice < .5 ? 2 : choice < .75 ? 3 : 4;
     expressionAt = t;
     expressionEnd = t+(expressionType === 1 ? 1.2 : expressionType === 2 ? 1.4 :
-      expressionType === 3 ? .7 : expressionType === 4 ? 1.5 :
-      expressionType === 5 ? 2.2 : 1.7);
+      expressionType === 3 ? .7 : 1.5);
     expressionSide = Math.random() < .5 ? -1 : 1;
     nextExpressionAt = t+6+Math.random()*6;
   }
 
-  // Expressions 4-6 layer animated gaze and LED glyphs onto the base pose:
-  // exasperated eye-roll, dizzy hypnotic spirals, and pulsing heart eyes.
+  // Expression 4 layers an exasperated eye-roll onto the base pose.
   window.kenExpress = type => {
     const tNow = elapsed;
     expressionType = type;
@@ -2098,16 +1993,6 @@ function createShaderProgram(gl, vertex, fragment) {
       const spin = u*Math.PI*4*(expressionSide < 0 ? -1 : 1);
       faceState.gaze[0] += Math.sin(spin)*.52*env;
       faceState.gaze[1] += (.32+Math.cos(spin)*.3)*env;
-    } else if (expressionType === 5) {
-      expressionLED[0] = 1.5;
-      expressionLED[1] = env;
-      expressionLED[2] = t-expressionAt;
-      faceState.gaze[0] += Math.sin((t-expressionAt)*3.1)*.16*env;
-    } else {
-      expressionLED[0] = 6;
-      expressionLED[1] = env;
-      expressionLED[2] = t-expressionAt;
-      faceState.gaze[1] -= .12*env;
     }
   }
 
@@ -3393,47 +3278,11 @@ function createShaderProgram(gl, vertex, fragment) {
       // freezing air grows crystals that collect in the seams.
       float mist = weatherFx.x*smoothstep(.25,.9,.5+.5*sin(local.x*23.+sin(local.y*17.))*sin(local.y*29.+sin(local.x*13.)));
       lit = mix(lit,vec3(.55,.6,.66),mist*.42);
-      vec2 cell = floor(local.xy*90.);
-      float drop = step(.993,fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453));
-      lit += vec3(.65,.75,.85)*drop*weatherFx.x*weatherFx.x*.95;
       float edgeFrost = weatherFx.y*(1.-smoothstep(.0,.12,dist));
       lit += vec3(.6,.72,1.)*edgeFrost*.34;
       float crystal = weatherFx.y*smoothstep(.55,.95,sin(local.x*61.+local.z*37.)*sin(local.y*53.-local.z*29.));
       lit += vec3(.62,.75,1.)*crystal*.26;
       return lit;
-    }
-
-    float hashR(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
-
-    // Rain-on-glass height field: static condensation beads plus running
-    // drops that accelerate downward leaving evaporating trails behind.
-    float rainGlass(vec2 uv, float t) {
-      float h = 0.;
-      vec2 g1 = uv*38.;
-      vec2 id1 = floor(g1);
-      vec2 f1 = fract(g1);
-      float r1 = hashR(id1);
-      vec2 c1 = vec2(hashR(id1+1.31),hashR(id1+2.73))*.6+.2;
-      h += smoothstep(.22,.05,length((f1-c1)*vec2(1.,1.2)))*step(.68,r1)*.55;
-      vec2 g2 = uv*17.;
-      vec2 id2 = floor(g2);
-      vec2 f2 = fract(g2);
-      float r2 = hashR(id2+4.7);
-      vec2 c2 = vec2(hashR(id2+3.19),hashR(id2+5.23))*.6+.2;
-      h += smoothstep(.26,.06,length((f2-c2)*vec2(1.,1.15)))*step(.78,r2)*.8;
-      vec2 gp = vec2(uv.x*9.,uv.y*1.4);
-      float col = floor(gp.x);
-      float rc = hashR(vec2(col,3.7));
-      float speed = .05+.13*fract(rc*7.1);
-      float ph = fract(t*speed+rc*11.3);
-      float yPos = 1.25-ph*ph*2.5;
-      float xwob = (fract(rc*5.3)-.5)*.5+sin(t*1.3+rc*40.)*.035;
-      vec2 dp = vec2(fract(gp.x)-.5-xwob,fract(gp.y)-yPos);
-      float beadShape = smoothstep(.13,.035,length(dp*vec2(1.5,1.)));
-      float up = fract(gp.y)-yPos;
-      float trail = smoothstep(.14,.02,abs(dp.x))*smoothstep(.85,.08,up)*step(0.,up);
-      h += beadShape*1.2+trail*.3*smoothstep(.02,.12,ph);
-      return h;
     }
 
     // Cook-Torrance specular with GGX distribution, Smith visibility and
@@ -3640,8 +3489,7 @@ function createShaderProgram(gl, vertex, fragment) {
         vec3 viewDir = vec3(0.,0.,1.);
         float smudge2 = .5+.5*sin(local.x*17.+sin(local.y*13.)*1.7)*sin(local.y*19.+sin(local.x*11.));
         float rough = mix(.15,.48,smudge2);
-        float wet = weatherFx.x;
-        rough = mix(rough,.07,wet*.7);
+
         vec3 F0 = mix(vec3(.52,.58,.68),led,.06);
         vec3 keyDir = normalize(vec3(-.5,.72,.45));
         vec3 spec = ggx(N,viewDir,keyDir,rough,F0)*steel*.38
@@ -3649,23 +3497,7 @@ function createShaderProgram(gl, vertex, fragment) {
           + ggx(N,viewDir,normalize(vec3(.05,-.42,.75)),min(rough+.16,.9),F0)*led*.2;
         spec += ggx(N,viewDir,keyDir,max(rough*.3,.045),vec3(.04))*.38*vec3(.9,.95,1.);
         base = base*.94+spec;
-        if (wet>.005) {
-          // Water film amplifies reflections. Above it, a rain-on-glass
-          // height field perturbs the surface normal so every droplet
-          // refracts the studio lights and LEDs like real water.
-          base += spec*wet*.9;
-          vec2 ruv = local.xy*vec2(.5,-.5)+.5;
-          float e = .015;
-          float h0 = rainGlass(ruv,vfx.y);
-          float hx = rainGlass(ruv+vec2(e,0.),vfx.y);
-          float hy = rainGlass(ruv+vec2(0.,e),vfx.y);
-          vec3 n2 = normalize(N+vec3((h0-hx)*2.6,(h0-hy)*2.6,0.));
-          vec3 wspec = ggx(n2,viewDir,keyDir,.07,F0)*steel*.9
-            + ggx(n2,viewDir,keyDir,.035,vec3(.05))*vec3(.9,.95,1.)*1.3
-            + ggx(n2,viewDir,normalize(vec3(.68,.28,.55)),.1,F0)*steel*.4;
-          base += wspec*wet*.85*smoothstep(.02,.3,h0);
-          base = mix(base,base*vec3(.8,.87,1.),min(1.,wet*h0)*.5);
-        }
+
       }
       if (crest>0.) {
         // Split the strip light into a cool specular core and a tinted

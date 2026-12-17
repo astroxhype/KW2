@@ -31,8 +31,8 @@ function createShaderProgram(gl, vertex, fragment) {
 
 (() => {
   const bloom = document.querySelector('#bloom');
-  const surprise = document.querySelector('#surprise');
-  const surpriseIcon = surprise.querySelector('svg');
+  const surprise = null;
+  const surpriseIcon = null;
   const canvas = bloom.firstElementChild;
   const flightElement = document.querySelector('#flight');
   let gl;
@@ -117,416 +117,8 @@ function createShaderProgram(gl, vertex, fragment) {
     ...["Aurora","Interceptor","Ultraviolet","Solar flare","Liquid spectrum","Neon eclipse","Electric storm","Blood moon","Adaptive RGB","Circadian","Venetian blinds","Camera flash","Light absorption"].map(name=>({name,studio:true}))
   ];
   let modeIndex = 0;
-  // Beat, travel, height, yaw, nod, roll. Repeated poses hold the line.
-  const routines = [
-    // Runway cross-step and chin lift
-    [[.55,-.7,.3,-.32,-.18,.31],[1,-.95,-.36,.34,.08,-.23],[1.6,.5,.35,.48,-.25,-.38],[2,.91,-.35,-.36,.1,.26],[2.45,.65,.55,.73,-.35,-.52],[3.3,.65,.55,.73,-.35,-.52]],
-    // Floor sweep
-    [[.55,.7,.48,.45,-.23,.28],[1,.92,-1,.7,.32,.8],[1.35,.92,-1,.7,.32,.8],[2.3,-.85,-.92,-.65,.25,-.75],[2.85,-.55,.6,.2,-.38,-.24],[3.5,-.32,.26,.5,-.1,.23]],
-    // Vogue hits
-    [[.35,-.55,.38,.55,-.24,-.52],[.85,-.55,.38,.55,-.24,-.52],[1.15,.55,.38,-.55,-.24,.52],[1.8,.55,.38,-.55,-.24,.52],[2.12,0,-.65,0,.48,0],[2.6,0,.6,.18,-.42,-.22],[3.6,0,.6,.18,-.42,-.22]],
-    // Slow body wave
-    [[.65,-.56,.35,-.62,-.34,.18],[1.3,-.9,-.32,-.18,.22,.58],[2,0,-.89,.5,.42,.16],[2.72,.82,-.42,.71,-.13,-.52],[3.45,.45,.55,.12,-.41,-.21]],
-    // Wind-up, turn and freeze
-    [[.64,-.8,-.5,-.66,.22,.48],[1.05,-.85,-.65,-.7,.28,.58],[1.8,.08,.68,0,-.32,0],[2.5,.8,-.52,.42,.22,-.54],[3,.72,.12,.64,-.28,-.4],[3.6,.72,.12,.64,-.28,-.4]],
-    // Side glide
-    [[.5,.85,-.32,-.38,.2,-.38],[1,.92,.3,-.46,-.22,-.47],[2.4,-.96,.2,.6,-.25,.51],[2.75,-.96,-.5,.63,.22,.56],[3.3,-.45,.48,-.32,-.25,.15]],
-    // Double shoulder pop
-    [[.42,-.4,.48,.23,-.12,.56],[.76,-.4,-.12,.23,.2,.12],[1,-.4,.42,.23,-.1,.49],[1.7,.43,-.4,-.32,.13,-.15],[2,.5,.5,-.36,-.16,-.56],[2.5,.5,-.12,-.32,.16,-.1],[2.84,.5,.5,-.36,-.16,-.56],[3.45,0,-.46,0,.28,0]],
-    // Dip, rebound and side-eye
-    [[.55,.7,.46,.52,-.32,-.31],[1.02,.2,-1,.1,.42,-.88],[1.57,-.45,-.96,-.3,.24,-1.02],[2.2,-.86,.54,-.52,-.32,.31],[2.58,-.75,.3,.66,-.18,.43],[3.55,-.75,.3,.66,-.18,.43]],
-    // Figure eight
-    [[.5,-.75,.45,-.48,-.24,.3],[1,-1,-.12,-.2,.1,.55],[1.5,-.6,-.8,.3,.35,.36],[2,0,0,.52,0,0],[2.5,.75,.45,.48,-.24,-.3],[3,1,-.12,.2,.1,-.55],[3.5,.6,-.8,-.3,.35,-.36]],
-    // Finale bow and snap back
-    [[.6,.62,.38,.6,-.3,-.52],[1.25,-.6,.38,-.6,-.3,.52],[2,0,-1,0,.72,0],[2.85,0,-1,0,.72,0],[3.24,0,.65,.25,-.43,.32],[3.62,0,.65,.25,-.43,.32]],
-    // Stair-step climb, suspended kick, drop
-    [[.4,-.8,-.85,-.3,.3,.2],[1,-.45,-.32,.2,-.1,-.36],[1.55,.12,.1,-.45,.2,.25],[2,.8,.7,.4,-.3,-.5],[2.85,.8,.7,.4,-.3,-.5],[3.22,.7,-.82,-.35,.4,.32]],
-    // Clockwork head ticks
-    [[.45,0,0,-.7,0,-.45],[.95,0,0,-.7,0,-.45],[1.17,0,.24,-.1,-.34,-.16],[1.85,0,.24,-.1,-.34,-.16],[2.1,0,.07,.76,.05,.38],[2.88,0,.07,.76,.05,.38],[3.18,0,-.58,.2,.48,.05]],
-    // Lean into a long diagonal slide
-    [[.65,-.98,.56,.27,-.25,.69],[1.35,-.98,.56,.27,-.25,.69],[2.85,.94,-.82,-.5,.26,-.68],[3.4,.92,-.5,.6,-.12,-.64]],
-    // Two airborne skips with a low finish
-    [[.35,-.54,-.61,-.2,.34,.19],[.82,-.56,.95,-.55,-.21,-.44],[1.33,-.18,-.62,.12,.32,0],[1.95,.59,.92,.6,-.2,.66],[2.55,.83,-.84,-.22,.25,.42],[3.54,.83,-.84,-.22,.25,.42]],
-    // Pendulum with a tucked chin
-    [[.8,-.97,.17,.4,.21,-.75],[1.53,0,-.94,0,.49,0],[2.27,.97,.17,-.4,.21,.75],[3,0,-.94,0,.49,0],[3.52,-.55,.12,.3,-.25,-.35]],
-    // Heel-toe zigzag
-    [[.42,.35,.16,.72,.12,.28],[.86,.88,-.47,-.45,-.17,-.22],[1.4,.38,.26,.55,.2,.35],[1.9,-.16,-.52,-.38,-.19,-.27],[2.4,-.62,.35,.36,.12,.35],[3,-.92,-.45,-.48,-.2,-.25],[3.55,-.4,.5,.4,-.15,.21]],
-    // Side plank freeze
-    [[.7,.48,-.37,-.3,.12,.56],[1.3,.74,-.63,-.1,0,1.42],[2.48,.74,-.63,-.1,0,1.42],[2.95,.23,.65,.48,-.24,.5],[3.44,-.57,-.4,-.3,.3,-.34]],
-    // Shrug, look back, then snap forward
-    [[.5,-.22,.54,-.3,-.16,.23],[.91,-.24,.06,-.32,.14,.28],[1.84,-.4,.15,-1.32,-.12,.11],[2.6,-.4,.15,-1.32,-.12,.11],[2.98,.1,-.44,.12,.4,-.12],[3.33,.1,.52,.07,-.36,-.12]],
-    // Corkscrew rise
-    [[.52,.15,-.96,.8,.23,-.67],[1.24,-.44,-.62,.05,.35,-.25],[1.8,0,-.24,-.76,-.1,.65],[2.5,.41,.24,.13,-.34,.33],[3.24,.12,.79,.72,-.22,-.42]],
-    // Low shuffle with a held shoulder
-    [[.55,-.8,-.78,.18,.2,-.35],[1,.22,-.72,-.31,.3,.24],[1.5,-.46,-.9,.42,.22,-.28],[2.05,.85,-.76,-.28,.3,.32],[2.6,.72,.45,-.66,-.1,.75],[3.58,.72,.45,-.66,-.1,.75]],
-    // Tilted square
-    [[.56,-.89,.58,-.43,-.28,-.26],[1.34,.78,.58,.55,-.25,.12],[2,.78,-.65,.52,.21,.46],[2.78,-.89,-.65,-.63,.33,-.57],[3.42,-.89,.58,-.43,-.28,-.26]],
-    // Back lean and three quick nods
-    [[1.1,.55,.41,.26,-.63,.45],[1.7,.55,.41,.26,-.63,.45],[2,.44,-.25,.1,.31,.25],[2.32,.24,.4,0,-.22,.14],[2.62,0,-.27,-.1,.34,0],[2.93,-.24,.41,-.12,-.24,-.12],[3.28,-.43,-.26,-.22,.32,-.25]]
-  ];
-  for (const poses of routines) {
-    poses.unshift([0,0,0,0,0,0]);
-    poses.push([4,0,0,0,0,0]);
-  }
-  // Keep history across DJ sessions. Mirroring a move never bypasses its cooldown.
-  const bodyHistory = new Map(), armHistory = new Map();
-  const tossId = routines.length;
-  function chooseFresh(history,count,now) {
-    const available=[];
-    for(let id=0;id<count;id++) {
-      if(now-(history.get(id) ?? -Infinity)>=30000) available.push(id);
-    }
-    if(!available.length) return -1;
-    return available[Math.floor(Math.random()*available.length)];
-  }
-  // Sections run on Ken's clock. Each four-beat bar still gets a fresh move.
-  function sectionAt(bar) {
-    let part=dj.section;
-    if(!part || bar<part.start || bar>=part.end){
-      const kind=!part || bar<part.start ? 'groove' :
-        part.kind==='groove' ? 'build' : part.kind==='build' ? 'drop' :
-        part.kind==='drop' ? 'coast' : 'groove';
-      const lengths={groove:[2,2,4],build:[1,2],drop:[2,4],coast:[1,2]};
-      const options=lengths[kind];
-      const bars=options[Math.floor(Math.random()*options.length)];
-      const level={groove:.81,build:.97,drop:1,coast:.49}[kind];
-      part=dj.section={start:bar,end:bar+bars,kind,level,from:part?.level??.65,
-        direction:Math.random()<.5?-1:1};
-    }
-    return part;
-  }
-  function nextPhrase(bar,now) {
-    const canToss=dj.section.kind!=="build" && !(dj.section.kind==="drop" && bar===dj.section.start) && shadesOn && !flight.active && now-dj.start>1500;
-    const ready=now-(bodyHistory.get(tossId) ?? -Infinity)>=30000;
-    const body=canToss && ready && dj.untilToss<=0 ? tossId :
-      chooseFresh(bodyHistory,routines.length,now);
-    dj.untilToss=body===tossId ? 16+Math.floor(Math.random()*6) : dj.untilToss-1;
-    return {bar,body,pattern:chooseFresh(armHistory,22,now),
-      mirror:Math.random()<.5 ? -1 : 1,power:.86+.17*Math.random(),
-      phase:Math.random()*Math.PI*2};
-  }
-  function dancePose(time,weight,state,move) {
-    const beat=time-4*move.bar;
-    const {body,mirror,power}=move;
-    // Very fast tracks or rapid restarts can exhaust the pool. Improvise
-    // a fresh curved path until a full phrase becomes eligible again.
-    if(body<0 || body===tossId) {
-      const u=beat*Math.PI/2, w=weight*Math.sin(u/2);
-      state.offset[0]+=.11*w*Math.cos(u+move.phase);
-      state.offset[1]+=.085*w*Math.sin(2*u+move.phase);
-      state.tilt[0]+=.54*w*Math.sin(u+move.phase);
-      state.tilt[2]+=.58*w*Math.cos(2*u+move.phase);
-      return;
-    }
-    const poses=routines[body];
-    let i=1;
-    while(i<poses.length-1 && poses[i][0]<beat) i++;
-    const a=poses[i-1], b=poses[i], t=ramp(beat,a[0],b[0]);
-    const amount=weight*power;
-    const value=k=>amount*(a[k]+(b[k]-a[k])*t);
-    const swing=weight*.06*Math.sin(beat*Math.PI*2);
-    state.offset[0]+=mirror*.123*value(1);
-    state.offset[1]+=.098*value(2)+.14*swing;
-    state.tilt[0]+=mirror*value(3);
-    state.tilt[1]+=value(4)+swing;
-    state.tilt[2]+=mirror*value(5);
-    if (body===4 && weight===1) state.tilt[0]+=mirror*2*Math.PI*ramp(beat,1.12,2.45);
-  }
-
-  // The eight spokes run counterclockwise from the right. Feed their existing
-  // springs independently so each sleeve follows its own tip through a hit.
-  const armDance = new Float32Array(8);
-  function choreograph(time,weight,state,now) {
-    const bar=Math.floor(time/4), raw=time-4*bar;
-    const section=sectionAt(bar);
-    const first=bar===section.start, finalBar=bar===section.end-1;
-    const energy=section.from+(section.level-section.from)*ramp(time-section.start*4,0,1.6);
-    const drop=section.kind==='drop' && first;
-    const build=section.kind==='build' && finalBar;
-    const jump=drop ? 4*ramp(raw,0,1.15)*(1-ramp(raw,0,1.15)) : 0;
-    const landing=drop ? beat(raw,.92,1.17,1.26,1.65) : 0;
-    const preloadDip=build ? ramp(raw,3.47,4) : drop ? 1-ramp(raw,0,.32) : 0;
-    const burst=drop ? 1-ramp(raw,.1,1.52) : 0;
-    if(dj.move?.bar!==bar) dj.move=nextPhrase(bar,now);
-    const move=dj.move, {body,pattern,mirror:direction}=move;
-    if(body>=0) bodyHistory.set(body,now);
-    if(pattern>=0) armHistory.set(pattern,now);
-    // Ease to a stop on the pose, hold it, then unwind before the downbeat.
-    const freeze=build && body!==tossId && body!==4;
-    let b=raw;
-    if(freeze && raw>2.15) {
-      const q=Math.min(1,(raw-2.15)/.62);
-      b=2.15+.62*(q-.5*q*q)+1.54*ramp(raw,3.25,4);
-    }
-    const stillness=freeze ? beat(raw,2.15,2.77,3.25,3.8) : 0;
-    const beatWave=Math.cos(2*Math.PI*(time-.085));
-    const sway=Math.sin(time*Math.PI*.5);
-    const pulse=weight*(1-stillness)*energy;
-    dj.energy=energy;
-    dj.burst=burst;
-    dj.hush=stillness;
-    const phase=b*Math.PI;
-    const trick=body===tossId && shadesOn && !flight.active;
-    const envelope=trick ? beat(b,0,.36,3.42,4) : 0;
-    dancePose(4*bar+b,weight*(1-envelope),state,
-      {...move,power:move.power*energy*(1-.45*jump)});
-    state.tilt[1]+=pulse*.084*beatWave+weight*(.22*preloadDip-.23*jump+.18*landing);
-    state.tilt[2]+=pulse*.064*sway+weight*.29*jump*section.direction;
-    state.offset[1]+=pulse*(.009-.021*beatWave)+weight*(.158*jump-.072*preloadDip-.055*landing);
-    state.offset[0]+=weight*.057*jump*section.direction;
-    if(drop && raw<1.08) shadeGlint=-.77+1.54*ramp(raw,0,1.08);
-    const takeoff=ramp(b,.45,1.98);
-    const air=Math.max(0,1-Math.pow(2*(b-.45)/1.53-1,2));
-    const land=beat(b,1.88,2.12,2.2,2.58);
-    const poseHold=beat(b,2.25,2.78,3.36,3.98);
-    for(let i=0;i<8;i++){
-      const angle=i*Math.PI/4;
-      const wave=Math.cos(angle-phase);
-      let reach;
-      switch(pattern){
-        case 0: reach=Math.max(0,wave)**3; break;
-        case 1: reach=.5+.5*Math.cos(2*angle-phase); break;
-        case 2: reach=.5+.5*Math.cos(phase+Math.PI*i); break;
-        case 3: reach=Math.max(0,Math.cos(phase+angle*2))**2; break;
-        case 4: reach=.5+.5*Math.cos(phase+2.8*Math.sin(angle)); break;
-        case 5: reach=Math.max(0,Math.cos(angle+phase))**3; break;
-        case 6: reach=.5+.5*Math.sin(phase*2+Math.abs(i-2)*.9); break;
-        case -1: reach=.5+.5*Math.cos(phase*move.power+angle+move.phase); break;
-        case 8: reach=Math.max(0,Math.sin(angle)*Math.sin(phase)); break;
-        case 9: reach=Math.max(0,Math.cos(angle)*Math.cos(phase)); break;
-        case 10: reach=Math.max(0,Math.cos(phase-3*angle))**3; break;
-        case 11: reach=Math.max(0,Math.cos(phase*.5-Math.abs(i-4)*.85))**2; break;
-        case 12: reach=(i%2===0 ? 1 : .18)*bounce; break;
-        case 13: reach=(i%2===1 ? 1 : .12)*(.5+.5*Math.sin(phase)); break;
-        case 14: reach=Math.max(0,Math.sin(angle+phase*.5))**5; break;
-        case 15: reach=Math.max(0,Math.cos(phase*2-angle*2))**2; break;
-        case 16: reach=i<5 ? Math.max(0,Math.cos(phase-angle)) : .16*bounce; break;
-        case 17: reach=Math.max(0,Math.cos(phase+Math.abs(i-4)*1.4))**3; break;
-        case 18: reach=Math.max(0,Math.sin(phase+angle*2))*Math.abs(Math.sin(angle)); break;
-        case 19: reach=Math.max(0,Math.cos(phase-angle*2))*Math.abs(Math.cos(angle)); break;
-        case 20: reach=.5+.5*Math.cos(phase*.5+angle*4); break;
-        case 21: reach=Math.max(0,Math.sin(phase+angle+Math.sin(phase)*2))**2; break;
-        case 7: reach=Math.max(0,Math.cos(angle*3-phase))**2; break;
-      }
-      if(trick){
-        const feet=i>=5 ? beat(b,.1,.42,.57,.92)+land : 0;
-        const wings=i===0||i===4 ? air : 0;
-        const catchArm=i===1||i===3 ? beat(b,1.42,1.82,2.02,2.34) : 0;
-        const flourish=i===(direction>0?1:3) ? poseHold : 0;
-        reach+=(Math.max(feet,wings,catchArm,flourish)-reach)*envelope;
-      }
-      const fan=drop ? beat(raw,.03*i,.25+.03*i,.75+.03*i,1.42+.03*i) : 0;
-      armDance[i]=weight*Math.max(fan,energy*reach*beat(b,0,.17,3.82,4));
-    }
-    if(!trick) return;
-    const crouch=beat(b,0,.38,.45,.8);
-    state.offset[1]+=.175*air-.091*crouch-.074*land+.035*poseHold;
-    state.offset[0]+=.078*direction*Math.sin(Math.PI*takeoff);
-    state.tilt[0]+=direction*(.33*air-.45*poseHold);
-    state.tilt[1]+=.32*crouch-.35*air+.28*land-.24*poseHold;
-    state.tilt[2]+=direction*(.24*crouch-.28*air+.34*poseHold);
-    // Flick up, fold the temples, catch on a diagonal, then settle and glint.
-    const toss=ramp(b,.46,2.03);
-    const arc=4*toss*(1-toss);
-    shadeLift+=.36*arc+.041*beat(b,2.03,2.15,2.16,2.37);
-    shadeHinge+=.92*arc;
-    shadeRoll+=direction*(.48*arc-.26*beat(b,1.52,1.92,2.03,2.34));
-    shadeVisor*=1-.55*arc;
-    if(b>2.18 && b<3.18) shadeGlint=-.77+1.54*(b-2.18);
-    shadeHudY=Math.max(shadeHudY,land*.85);
-  }
-
   let doze = 0;
-  let dj = null;
-  let beats = 0, bounce = 0;
-  const track = document.querySelector('#dj-track');
   const soundButton = document.querySelector('#sound');
-  function syncTrack() {
-    if (!dj || soundButton.getAttribute('aria-pressed') !== 'true') {
-      track.pause();
-    } else if (track.getAttribute('src')) {
-      track.play().catch(() => {}); // Keep dancing if playback is unavailable.
-    }
-  }
-  new MutationObserver(syncTrack).observe(soundButton,{attributes:true,attributeFilter:['aria-pressed']});
-  const deck = document.querySelector('#deck');
-  const player = deck.querySelector('iframe');
-  document.querySelector('#stop-dj').onclick = () => { if (dj) toggleDJ(); };
-  // Local playback stays in the browser. The Spotify frame has its own audio graph.
-  const picker = document.querySelector('#dj-file');
-  const localBar = document.querySelector('#local-bar');
-  const status = document.querySelector('#track-status');
-  let audioContext, analyser, bins, songURL;
-  let bass = 0, sparkle = 0, bassFloor = .2, lastKick = -1;
-  function releaseSong() {
-    if (!songURL) return;
-    track.pause();
-    track.removeAttribute('src');
-    track.load();
-    URL.revokeObjectURL(songURL);
-    songURL = null;
-    picker.value = '';
-    localBar.hidden = true;
-    player.hidden = false;
-    bass = sparkle = 0;
-    if (dj) player.src = player.dataset.src;
-  }
-  document.querySelector('#back-spotify').onclick = releaseSong;
-  const playback = document.querySelector('#track-play');
-  playback.onclick = () => {
-    if (!track.paused) track.pause();
-    else {
-      if (soundButton.getAttribute('aria-pressed') !== 'true') soundButton.click();
-      audioContext?.resume();
-      track.play().catch(() => status.textContent = 'Try another audio file');
-    }
-  };
-  track.onplay = () => playback.textContent = 'Pause';
-  track.onpause = () => playback.textContent = 'Play';
-  picker.onchange = () => {
-    const file = picker.files[0];
-    if (!file || !dj) return;
-    if (!audioContext) {
-      audioContext = new AudioContext();
-      analyser = audioContext.createAnalyser();
-      analyser.fftSize = 2048;
-      analyser.smoothingTimeConstant = .48;
-      bins = new Uint8Array(analyser.frequencyBinCount);
-      audioContext.createMediaElementSource(track).connect(analyser).connect(audioContext.destination);
-    }
-    audioContext.resume();
-    if (songURL) URL.revokeObjectURL(songURL);
-    player.removeAttribute('src');
-    player.hidden = true;
-    localBar.hidden = false;
-    status.textContent = file.name;
-    songURL = URL.createObjectURL(file);
-    track.src = songURL;
-    bassFloor = .2;
-    if (soundButton.getAttribute('aria-pressed') !== 'true') soundButton.click();
-    track.play().catch(() => status.textContent = 'Try another audio file');
-  };
-  track.addEventListener('error',() => {
-    if (songURL) status.textContent = 'Try another audio file';
-  });
-  function sampleSong(now) {
-    if (!songURL || track.paused) {
-      bass = sparkle = 0;
-      return;
-    }
-    analyser.getByteFrequencyData(bins);
-    const hz = audioContext.sampleRate / analyser.fftSize;
-    let low = 0, high = 0;
-    const end = Math.ceil(160/hz);
-    for (let i=1; i<end; i++) low += bins[i];
-    for (let i=90; i<340; i+=5) high += bins[i];
-    low /= 255*(end-1);
-    bassFloor += .055*(low-bassFloor);
-    if (low > bassFloor+.09 && now-lastKick > 180) lastKick = now;
-    bass = Math.min(1,low*.58+Math.max(0,low-bassFloor)*2.6);
-    sparkle = Math.min(1,high/7800);
-    bounce = Math.max(bass*.54,Math.exp(-(now-lastKick)/135));
-  }
-  let outro=null, nextDiva=true;
-  function finishOutro(instant=false) {
-    if(!outro) return;
-    const saved=outro.saved;
-    outro=null;
-    modeIndex=saved.modeIndex;
-    armDance.fill(0);
-    if(shadesOn!==saved.shadesOn) setShades(saved.shadesOn,instant);
-    lightingTime=0;
-    restart();
-  }
-  function exitPose(now) {
-    const {start,diva,tilt,offset,arms}=outro;
-    const t=Math.max(0,(now-start)/1000);
-    const blend=ramp(t,0,.32);
-    const turn=beat(t,.08,.84,.99,1.84);
-    const glance=beat(t,.92,1.23,1.49,1.87);
-    const chin=beat(t,1.55,1.94,2.21,2.64);
-    const peek=beat(t,.12,.51,.92,1.22);
-    const wind=beat(t,1,1.31,1.33,1.65);
-    const jump=beat(t,1.32,1.73,1.79,2.12);
-    const land=beat(t,2.04,2.19,2.22,2.49);
-    const spread=beat(t,1.88,2.15,2.41,2.84);
-    const spin=ramp(t,1.31,2.13);
-    for(let i=0;i<3;i++) faceState.tilt[i]+=(tilt[i]-faceState.tilt[i])*(1-blend);
-    for(let i=0;i<2;i++) faceState.offset[i]+=(offset[i]-faceState.offset[i])*(1-blend);
-    for(let i=0;i<8;i++) {
-      const flourish=diva ? (i===3 ? glance : i===0 ? turn : i===1 ? chin : 0)
-        : Math.max(spread,(i===1 || i===3) ? peek : 0);
-      armDance[i]=arms[i]*(1-blend)+flourish*blend;
-    }
-    if(diva) {
-      // Turn away, glance back over one shoulder, then lift the chin.
-      faceState.tilt[0]+=2.96*turn-1.35*glance+.29*chin;
-      faceState.tilt[1]+=.12*turn-.31*chin;
-      faceState.tilt[2]+=.3*turn-.52*glance+.23*chin;
-      faceState.offset[0]-=.076*turn;
-      faceState.gaze[0]-=.09*glance;
-      if(t>1.62 && t<2.19) shadeGlint=-.77+1.54*(t-1.62)/.57;
-    } else {
-      // Peek above the frames, wink, wind up and land with all arms out.
-      shadeLift-=.138*peek;
-      shadeRoll-=.12*peek;
-      shadeVisor*=1-.82*peek;
-      faceState.lids[1]*=1-beat(t,.49,.59,.73,.88);
-      faceState.tilt[0]+=.36*peek-.64*wind+Math.PI*2*(spin-(spin===1 ? 1 : 0));
-      faceState.tilt[1]-=.21*peek+.22*jump-.3*land;
-      faceState.tilt[2]+=.27*peek+.35*wind-.32*jump+.14*spread;
-      faceState.offset[1]+=.165*jump-.07*wind-.08*land;
-      if(t>.87 && t<1.3) shadeGlint=-.77+1.54*(t-.87)/.43;
-    }
-  }
-
-  function toggleDJ() {
-    nap=waking=null;doze=0;napArms.fill(0);
-    act=null;lastKnock=-Infinity;
-    shake=escapeShift=previousShift=0;
-    mainPage.style.translate=bloom.style.translate='';
-    if(outro) finishOutro(true);
-    const now = performance.now();
-    const previous = dj;
-    dj = previous ? null : {modeIndex, shadesOn, start:now, untilToss:1+Math.floor(Math.random()*3)};
-    deck.hidden = !dj;
-    bloom.classList.toggle('performing',Boolean(dj));
-    if (canvas.hidden && software) software.resize();
-    else if (gl) resizeBuffer();
-    surprise.setAttribute('aria-pressed',String(!!dj));
-    if (dj) player.src = player.dataset.src;
-    else {
-      releaseSong();
-      player.removeAttribute('src');
-    }
-    if(previous && !reduce.matches) {
-      outro={start:now,diva:nextDiva,saved:previous,tilt:faceState.tilt.slice(),
-        offset:faceState.offset.slice(),arms:armDance.slice()};
-      nextDiva=!nextDiva;
-    }
-    modeIndex = dj || outro ? modes.findIndex(m => m.name==='Turbine') : previous.modeIndex;
-    const wear = dj || outro ? true : previous.shadesOn;
-    if (wear !== shadesOn) setShades(wear);
-    if (!dj && track.readyState) track.currentTime = 0;
-    syncTrack();
-    lightingTime = 0;
-    bloom.setAttribute('aria-label',dj ? 'DJ mode. Tap to stop.' :
-      modes[previous.modeIndex].name+' lighting. Tap to change RGB mode, hold to open the chrome tips, or drag to rotate.');
-    noteInput(now);
-    triggerSweep(now);
-    restart();
-  }
-  function updateBeat(now) {
-    if (!dj || reduce.matches) {
-      bass = sparkle = 0;
-      return;
-    }
-    const seconds = track.paused || track.readyState < 2
-      ? (now-dj.start)/1000 : track.currentTime - Number(track.dataset.offset);
-    beats = Math.max(0,seconds * Number(track.dataset.bpm)/60);
-    bounce = Math.pow(.5+.5*Math.cos(beats*Math.PI*2),3);
-    sampleSong(now);
-  }
   let lightingTime = 0;
   let impactTime = -Infinity;
   const styleMemo=new WeakMap();
@@ -564,8 +156,8 @@ function createShaderProgram(gl, vertex, fragment) {
     x: 0, y: 0, eyeX: 0, eyeY: 0, press: 0, yaw: 0, pitch: 0,
     openingLeft: 1, openingRight: 1
   };
-  const plannerElements = document.querySelectorAll('.name, #surprise, a');
-  const reactionElements = document.querySelectorAll('#surprise, #sound, a, #copy, #discord');
+  const plannerElements = document.querySelectorAll('.name, a');
+  const reactionElements = document.querySelectorAll('#sound, a, #copy, #discord');
   let targetX = 0;
   let targetY = 0;
   let fixationX = 0;
@@ -768,7 +360,7 @@ function createShaderProgram(gl, vertex, fragment) {
     return 'translate3d('+x+'px,'+y+'px,0) scale('+scale+')';
   }
   window.addEventListener('ken-start',event=>{
-    if(reduce.matches || dj || held)return;
+    if(reduce.matches || held)return;
     bloom.classList.add('on-stage');
     pickOpening();
     bootStart=event.detail;
@@ -791,13 +383,13 @@ function createShaderProgram(gl, vertex, fragment) {
   function updateMechanics(now,dt) {
     const rest = nap ? (now-nap.start)/1000 : 0;
     const diagnostic = beat(bootAge,.87,1.19,1.99,2.57);
-    const cooling = Math.max(thermal,held ? .88 : 0,dj ? .58+.4*bounce : 0,diagnostic,
+    const cooling = Math.max(thermal,held ? .88 : 0,diagnostic,
       beat(now-Math.max(lastTap,impactTime),0,125,300,840));
     const target = ramp(cooling,.32,.87)*(1-doze);
     mechanics[0] += (target-mechanics[0])*(1-Math.exp(-dt/(target>mechanics[0]?105:560)));
     mechanics[1] = diagnostic;
     mechanics[2] = nap ? ramp(rest,0,1.8) : 0;
-    mechanics[3] = bootAge<2.57 ? ramp(bootAge,.9,2.56) : (dj ? beats*.5 : elapsed*.48)%1;
+    mechanics[3] = bootAge<2.57 ? ramp(bootAge,.9,2.56) : (elapsed*.48)%1;
     if (reduce.matches) mechanics.fill(0);
     for (let i=0;i<2;i++) {
       const sign = i ? 1 : -1;
@@ -816,7 +408,7 @@ function createShaderProgram(gl, vertex, fragment) {
     }
   }
   function updateSystems(now,dt){
-    if(reduce.matches || held || dj || outro) bootStart=-Infinity;
+    if(reduce.matches || held) bootStart=-Infinity;
     eyeTime=Math.max(0,(now-bootStart)/1000);
     bootAge=Math.min(4,Math.min(eyeTime,.29)+Math.max(0,eyeTime-3.29));
     bootEyes=ramp(bootAge,.045,.29);
@@ -824,31 +416,7 @@ function createShaderProgram(gl, vertex, fragment) {
     if(hero && bootAge>=3) dockInstantly();
     else { eyeTime=scoreTime(eyeTime); flyHome(bootAge); }
     if(reduce.matches){thermal=0;return;}
-    const exertion=dj ? .44+.46*(dj.energy??.65)+.35*(dj.burst||0) : 0;
-    thermal+=(exertion-thermal)*(1-Math.exp(-dt/(dj?8400:3600)));
-    if(thermal>.59 && now-ventAt>7500 && (outro || (dj && dj.burst>.42))){
-      ventAt=now;
-      // Release wisps from the two highest visible joints. Once detached
-      // they drift upwards independently of the head's next movement.
-      const order=axes.map(([x,y],i)=>({i,height:rotation[1]*x+rotation[4]*y}))
-        .sort((a,b)=>b.height-a.height);
-      const rect=bloom.getBoundingClientRect();
-      for(const {i} of order.slice(0,2)){
-        const pos=[0,0];
-        projectMascotPoint(pos,axes[i][0]*.77,axes[i][1]*.77,.12);
-        for(let j=0;j<3;j++){
-          const fog=document.createElement('i');
-          fog.className='cooling-mist';
-          fog.setAttribute('aria-hidden','true');
-          fog.style.left=(pos[0]-rect.left)+'px';
-          fog.style.top=(pos[1]-rect.top)+'px';
-          fog.style.setProperty('--drift',(j-1+axes[i][0])*.045*rect.width+'px');
-          fog.style.animationDelay=j*.105+'s';
-          bloom.append(fog);
-          setTimeout(()=>fog.remove(),1750);
-        }
-      }
-    }
+    thermal=0;
   }
   function startupPose(){
     if(bootAge>=3) return;
@@ -995,7 +563,7 @@ function createShaderProgram(gl, vertex, fragment) {
       beat((now-act.start)/1000,0,.16,acts[mood]-.35,acts[mood]);
     for(let i=0;i<9;i++){
       const k=4*i,order=(10-i)%8;
-      const phase=(elapsed*(dj?1.18:.73)+2-order*.028)%1;
+      const phase=(elapsed*.73+2-order*.028)%1;
       const pulse=reduce.matches?0:bell(phase-.27,.055)+.58*bell(phase-.46,.071);
       const fill=ramp(bootAge,.72+.066*order,1.15+.066*order);
       const style=openings[openingID],slot=i===8?0:style[4].indexOf(i);
@@ -1045,10 +613,10 @@ function createShaderProgram(gl, vertex, fragment) {
         tank.angle+=h*tank.velocity;
       }
       tank.energy=Math.min(1,tank.energy*Math.exp(-step*3.4)+Math.abs(impulse)*.24+Math.abs(lag)*step*2);
-      tank.phase+=step*awake*(2.15+(dj?3.2:0)+tank.energy*4);
+      tank.phase+=step*awake*(2.15+tank.energy*4);
       const ux=Math.cos(tank.angle),uy=Math.sin(tank.angle);
       coolant[k]=ux;coolant[k+1]=uy;coolant[k+2]=tank.phase+i*1.7;
-      coolant[k+3]=awake*(.075+.22*tank.energy+(dj ? .085 : 0));
+      coolant[k+3]=awake*(.075+.22*tank.energy);
       const height=.06+.31*(1-travel[i]/.17)-2.65*(1-tankState[k]);
       const first=i*6;
       for(let j=first;j<first+6;j++){
@@ -1110,10 +678,10 @@ function createShaderProgram(gl, vertex, fragment) {
   function studioFrame(mode,now,dt){
     if(lastMode!==modeIndex){
       lastMode=modeIndex;sceneStart=now;
-      if(!dj&&!outro)bloom.setAttribute('aria-label',mode.name+' lighting. Tap to cycle, hold to extend, or drag to rotate.');
+      bloom.setAttribute('aria-label',mode.name+' lighting. Tap to cycle, hold to extend, or drag to rotate.');
     }
     const still=reduce.matches,t=still?0:(now-sceneStart)*.001;
-    const awake=hero||dj||outro?0:1-doze;
+    const awake=hero?0:1-doze;
     const ease=1-Math.exp(-dt/108);
     studio[0]+=(aim.x-studio[0])*ease;studio[1]+=(aim.y-studio[1])*ease;
     studio[2]=awake*(still?0:1-ramp(now-lastPointerTime,1500,3800));
@@ -1123,14 +691,14 @@ function createShaderProgram(gl, vertex, fragment) {
     optics[2]=mode.name==='Solar flare'?awake:0;
     optics[3]=mode.name==='Ultraviolet'?awake:0;
     // The corona, chamber illumination and specular highlight share a light axis.
-    if(mode.name==='Neon eclipse'&&!hero&&!dj&&!outro&&!nap&&!rainbow&&!gesture.secret){
+    if(mode.name==='Neon eclipse'&&!hero&&!nap&&!rainbow&&!gesture.secret){
       const angle=2.33+.89*Math.sin(.67*t)-.23*Math.sin(1.34*t);
       eclipse[0]=Math.cos(angle);eclipse[1]=Math.sin(angle);
       eclipse[2]=still?.48:.12+.82*bell(t%6.4-2.34,.68)+.39*bell(t%6.4-4.97,.97);
       eclipse[3]=awake*(still?1:ramp(t,0,.64));
     }else if(eclipse[0]||eclipse[1])eclipse.fill(0);
     // One travelling front feeds the glass, the collars and the reflected light.
-    if(mode.name==='Electric storm' && !hero && !dj && !outro && !nap && !rainbow && !gesture.secret){
+    if(mode.name==='Electric storm' && !hero && !nap && !rainbow&&!gesture.secret){
       const p=t%4.8;
       const angle=2.8-1.19*t+.38*Math.sin(1.9*t);
       const ion=still?.44:.16+.77*bell(p-1.08,.42)+.58*bell(p-2.08,.29)+.8*bell(p-3.54,.52);
@@ -1191,7 +759,7 @@ function createShaderProgram(gl, vertex, fragment) {
   }
   function environment(name,t,now){
     const strength=hero?ramp(bootAge,2.54,3):(1-.88*doze)*(1-optics[1]);
-    const echo=reduce.matches||nap||hero?0:Math.max(beat(now-lastTap,0,140,220,920),held?.68:0,dj?.26+.39*bounce:0);
+    const echo=reduce.matches||nap||hero?0:Math.max(beat(now-lastTap,0,140,220,920),held?.68:0);
     if(echo || previousEcho){
       setStyle(mainPage,'--echo',echo.toFixed(3));
       previousEcho=echo;
@@ -1224,15 +792,6 @@ function createShaderProgram(gl, vertex, fragment) {
     let wave = -1;
     if(rainbow) {
       for(let i=0;i<9;i++) setLamp(i,spectrumAt(t*.55+i/8),1,.81+.19*Math.cos(i*2+t*11),blend);
-    } else if(outro && outro.diva && !still) {
-      const age=(now-outro.start)/1000;
-      const hue=.76+beats/8+Math.min(age,1.65)*.14;
-      for(let i=0;i<8;i++) {
-        const off=1.68+((10-i)%8)*.118;
-        const level=1-ramp(age,off,off+.145);
-        setLamp(i,spectrumAt(hue+i/8),level,level,blend);
-      }
-      setLamp(8,fadeColor(spectrumAt(hue),entryTheme?entryTheme[1]:modes[0].rgb,ramp(age,2.12,2.68)),1,1-ramp(age,2.5,2.81),blend);
     } else if(mode.studio){
       customLights(mode.name,studioTime,now,blend);
     } else if(entryTheme && modeIndex===0){
@@ -1248,14 +807,8 @@ function createShaderProgram(gl, vertex, fragment) {
       const rgb = spectrumAt(.51+t/11);
       for (let i=0; i<9; i++) setLamp(i,rgb,1,.79+.18*Math.sin(t*2.6),blend);
     } else if (mode.name === 'Turbine') {
-      const turn = dj && !still ? .76+beats/8 : .76+t/5.6;
-      const dancing=dj && !still;
-      const brightness=dancing ? (.34+.32*dj.energy+.34*bounce)*(1-.55*dj.hush) : 1;
-      for (let i=0; i<8; i++) {
-        const flare=dancing ? dj.burst*(.72+.28*Math.cos(i*Math.PI/4-beats*4)) : 0;
-        const level=Math.min(1,brightness+.46*flare);
-        setLamp(i,spectrumAt(turn+i/8+.17*flare),level,level,blend);
-      }
+      const turn = .76+t/5.6;
+      for (let i=0; i<8; i++) setLamp(i,spectrumAt(turn+i/8),1,1,blend);
       setLamp(8,spectrumAt(turn),1,1,blend);
     } else if (mode.name === 'Pursuit') {
       const angle = t*1.85+.55;
@@ -1329,7 +882,7 @@ function createShaderProgram(gl, vertex, fragment) {
       const slot = i*4;
       const extension = ramp(holdAge,holdThreshold+order*48,540+order*48);
       const release = held ? 0 : ramp(now-releasedAt,(7-order)*43,110+(7-order)*43);
-      const hold = dj || outro || gesture.press>=0 ? 0 : extension*(1-release);
+      const hold = gesture.press>=0 ? 0 : extension*(1-release);
       const tap = beat(tapAge,order*46,110+order*46,188+order*46,440+order*46);
       const recoil = beat(impactAge,0,85,150,435);
       const load = Math.max(0,pose.yaw*x+pose.pitch*y)*.055;
@@ -1343,8 +896,7 @@ function createShaderProgram(gl, vertex, fragment) {
       // All eight slides hit their stops together before the glide.
       const stretch=beat(bootAge,1.16,1.49,1.98,2.72);
       const breathing = .006*(1+Math.sin(elapsed*1.64-i*.19));
-      const beatLift = .024*(bounce+bass*Math.max(0,Math.cos(i*Math.PI/4-beats)));
-      const extensionPose = dj || outro ? .146*armDance[i]+beatLift : idle+breathing;
+      const extensionPose = idle+breathing;
       const testStroke = .063*beat(bootAge,1+order*.072,1.16+order*.072,1.24+order*.072,1.51+order*.072);
       const park = nap?.name==='shutdown' ? 1-ramp((now-nap.start)/1000,.28+order*.105,.69+order*.105) : 1;
       const target = hero ? .085*stretch+testStroke : Math.min(.17,.169*napArms[i]+.165*stretch+
@@ -1380,7 +932,7 @@ function createShaderProgram(gl, vertex, fragment) {
       actuators[slot] = x*p;
       actuators[slot+1] = y*p;
       const chase = .5+.5*Math.cos(collars[i*2+1]);
-      actuators[slot+2] = Math.min(1,.72*(dj || outro ? armDance[i] : 0)+.35*hold+.52*hold*chase+.4*Math.abs(v)+recoil+.6*tap);
+      actuators[slot+2] = Math.min(1,.35*hold+.52*hold*chase+.4*Math.abs(v)+recoil+.6*tap);
       actuators[slot+3] = p/.17;
     }
     // Coalesce simultaneous spring crossings into a single sound.
@@ -1412,7 +964,7 @@ function createShaderProgram(gl, vertex, fragment) {
       shadeVisor = 0;
       shadeHudX = 1;
       shadeHudY = 0;
-      surprise.classList.remove('flight-worn');
+      surprise?.classList.remove('flight-worn');
       return;
     }
     if (still) {
@@ -1423,12 +975,12 @@ function createShaderProgram(gl, vertex, fragment) {
       shadeVisor = shadesOn ? 1 : 0;
       shadeHudX = 1;
       shadeHudY = 0;
-      surprise.classList.toggle('flight-worn',shadesOn);
+      surprise?.classList.toggle('flight-worn',shadesOn);
       return;
     }
     const age = Math.max(0,(now-shadesAt)/1000)+shadeAgeOffset;
     if (shadesOn) {
-      if (age >= .42) surprise.classList.add('flight-worn');
+      if (age >= .42) surprise?.classList.add('flight-worn');
       if (!still && !impactEventSent && age >= .42) {
         impactEventSent = true;
         dispatchShades('impact');
@@ -1483,7 +1035,7 @@ function createShaderProgram(gl, vertex, fragment) {
       shadeHudX = 1;
       shadeHudY = 0;
       shadesAt = -Infinity;
-      surprise.classList.remove('flight-worn');
+      surprise?.classList.remove('flight-worn');
     }
   }
 
@@ -1508,8 +1060,7 @@ function createShaderProgram(gl, vertex, fragment) {
     pointer.time = now;
   }
 
-  // Reactions share the head pose, spring targets and facial display. DJ motion
-  // owns these channels while a set or its exit is playing.
+  // Reactions share the head pose, spring targets and facial display.
   const acts={knock:1.55,happy:1.85,dizzy:3.2,sneeze:2.48,shy:3.15,
     nightmare:2.95,bored:2.62,copy:1.72,equalizer:2.42,
     return:1.78,escape:3.24,disco:6.4};
@@ -1541,7 +1092,7 @@ function createShaderProgram(gl, vertex, fragment) {
     }
     if(!active && vaporStop===-Infinity)return;
     const wake=active?0:ramp(now-vaporStop,0,360);
-    if(wake===1 || reduce.matches || dj || outro){
+    if(wake===1 || reduce.matches){
       vapor.classList.remove('emitting');vapor.style.visibility='hidden';vaporStop=-Infinity;return;
     }
     const t=(now-vaporStart)*.001;
@@ -1563,7 +1114,7 @@ function createShaderProgram(gl, vertex, fragment) {
   }
 
   function react(name,now=performance.now()){
-    if(!acts[name] || reduce.matches || dj || outro || flight.active || document.hidden) return;
+    if(!acts[name] || reduce.matches || flight.active || document.hidden) return;
     act={name,start:now,side:Math.random()<.5?-1:1};
     if(name==='disco') triggerSweep(now);
     restart();
@@ -1601,7 +1152,7 @@ function createShaderProgram(gl, vertex, fragment) {
   });
   bloom.addEventListener('pointerleave',()=>{stareAt=Infinity;strokeTurns=strokeDistance=0;});
   bloom.addEventListener('pointermove',e=>{
-    if(!e.isPrimary || dj || outro || reduce.matches) return;
+    if(!e.isPrimary || reduce.matches) return;
     const now=performance.now(),dx=e.clientX-strokeX,dy=e.clientY-strokeY;
     const width=bloom.clientWidth;
     if(now-strokeAt>290){strokeTurns=strokeDistance=strokeSign=0;}
@@ -1783,7 +1334,7 @@ function createShaderProgram(gl, vertex, fragment) {
   let napsTaken=0;
   function sleepPlan(now,idle){
     napArms.fill(0);
-    if(reduce.matches || dj || outro || flight.active || bootAge<3){
+    if(reduce.matches || flight.active || bootAge<3){
       nap=waking=null;return;
     }
     if(waking && (now-waking.at>2150 || act || (held && dragged)))waking=null;
@@ -1929,7 +1480,7 @@ function createShaderProgram(gl, vertex, fragment) {
   function planAct(now,idle){
     reactionArms.fill(0);expressionLED.fill(0);palms.fill(0);
     rainbow=false;escapeShift=0;shake=0;
-    if(dj || outro || reduce.matches || flight.active){act=null;stareAt=Infinity;return;}
+    if(reduce.matches || flight.active){act=null;stareAt=Infinity;return;}
     if(act && now-act.start>=acts[act.name]*1000) act=null;
     if(now<autoEmotesAfter){stareAt=Infinity;return;}
     if(!held && !act && now-stareAt>=5000 && idle<9000){
@@ -2078,7 +1629,7 @@ function createShaderProgram(gl, vertex, fragment) {
     updateShades(now,still);
     shadeLift += seatSpring.lift;
     shadeRoll += seatSpring.roll;
-    const idle = still || dj ? 0 : Math.max(0,now-lastInput);
+    const idle = still ? 0 : Math.max(0,now-lastInput);
     planAct(now,idle);
     sleepPlan(now,idle);
     const asleep = !!nap && act?.name!=='nightmare';
@@ -2248,7 +1799,7 @@ function createShaderProgram(gl, vertex, fragment) {
     }
     const breathing = still ? 0 : Math.sin(t*1.64)*(1-sleepBlend);
     const mood = .11*reaction+.15*flick-.18*squint-.09*skeptic+.08*expressionProgress;
-    faceState.power = power*(1+.034*breathing+.18*bass+.09*sparkle+mood*(1-sleepBlend));
+    faceState.power = power*(1+.034*breathing+mood*(1-sleepBlend));
 
     const settle = beat(tap,.33,.52,.55,.89);
     const roll = .15+.038*Math.sin(t*.98)+.13*pose.x+.14*pulse-.035*settle+
@@ -2288,10 +1839,6 @@ function createShaderProgram(gl, vertex, fragment) {
     if(shake || mainPage.style.translate) mainPage.style.translate=shake ? shake+'px '+(-shake*.48)+'px' : '';
     if(escapeShift || previousShift) bloom.style.translate=escapeShift ? escapeShift+'px 0' : '';
     previousShift=escapeShift;
-    if (dj && !still) {
-      choreograph(beats,ramp(now-dj.start,300,960),faceState,now);
-    }
-    if(outro && !still) exitPose(now);
     faceState.hud[0] = shadeHudX;
     faceState.hud[1] = shadeHudY;
     gesturePose(now,dt);
@@ -2392,7 +1939,7 @@ function createShaderProgram(gl, vertex, fragment) {
   function renderAlloy(now,dt){
     const intro=!!hero,impact=(now-Math.max(lastTap,impactTime))*.001;
     const burst=impact>=0 && impact<1.03;
-    if(reduce.matches||nap||(!intro&&!burst&&!dj)||intro&&(bootAge<.36||bootAge>1.89)){
+    if(reduce.matches||nap||(!intro&&!burst)||intro&&(bootAge<.36||bootAge>1.89)){
       hideAlloy();return;
     }
     if(intro && now-lastIntroAlloyFrame<30)return;
@@ -2693,7 +2240,7 @@ function createShaderProgram(gl, vertex, fragment) {
     const g=gesture,x=e.clientX,y=e.clientY;
     if(x<innerWidth-bloom.clientWidth-36){g.arm=-1;g.near=0;g.wait=Infinity;return}
     const b=bloom.getBoundingClientRect();
-    if(dj||outro||hero||e.pointerType==='touch'||x<b.left-35||y<b.top-35||
+    if(hero||e.pointerType==='touch'||x<b.left-35||y<b.top-35||
        x>b.left+b.width+35||y>b.top+b.height+35){
       g.arm=-1;g.near=0;g.wait=Infinity;return;
     }
@@ -2723,7 +2270,7 @@ function createShaderProgram(gl, vertex, fragment) {
     return false;
   }
   function gesturePose(now,dt){
-    const g=gesture,active=!dj&&!outro&&!hero&&!reduce.matches&&doze<.1;
+    const g=gesture,active=!hero&&!reduce.matches&&doze<.1;
     const k=1-Math.exp(-dt/100);
     if(!active){g.steal=g.five=g.flash=-Infinity;g.wait=Infinity}
     const hover=active&&!held&&now-g.at<3500;
@@ -2760,7 +2307,7 @@ function createShaderProgram(gl, vertex, fragment) {
       i===g.thief?.145*g.swipe:0,.115*fuel[i]);
   }
   function specialLights(now){
-    if(dj||outro||hero||reduce.matches)return;
+    if(hero||reduce.matches)return;
     for(let i=0;i<8;i++){
       if(gesture.secret)setLamp(i,spectrumAt((now*.00015+i/8)%1),1,.95,1);
       if(fuel[i]>.001)setLamp(i,spectrumAt((.52+i*.137+fuel[i]*.32)%1),1,1,Math.min(1,2*fuel[i]));
@@ -3753,12 +3300,12 @@ function createShaderProgram(gl, vertex, fragment) {
 
   function setIconScale(scale) {
     iconScale = scale;
-    surprise.style.setProperty('--flight-icon-scale',String(scale));
+    surprise?.style.setProperty('--flight-icon-scale',String(scale));
   }
 
   function restoreIcon() {
-    surprise.classList.remove('flight-away','flight-moving');
-    surprise.style.removeProperty('--flight-icon-scale');
+    surprise?.classList.remove('flight-away','flight-moving');
+    surprise?.style.removeProperty('--flight-icon-scale');
     iconScale = 1;
   }
 
@@ -3846,8 +3393,8 @@ function createShaderProgram(gl, vertex, fragment) {
     flight.visorStart = 1;
     flight.alpha = 1;
     flight.alphaStart = 1;
-    surprise.classList.add('flight-moving');
-    surprise.classList.remove('flight-away');
+    surprise?.classList.add('flight-moving');
+    surprise?.classList.remove('flight-away');
     setIconScale(iconScale);
     flightElement.classList.add('active');
     drawFlight();
@@ -3874,7 +3421,7 @@ function createShaderProgram(gl, vertex, fragment) {
     flight.reached = false;
     setFlightTrajectory(false,true);
     setFlightSpin(flight.duration);
-    surprise.classList.add('flight-moving','flight-away');
+    surprise?.classList.add('flight-moving','flight-away');
     if (!visorEventSent) dispatchShades('visor');
     visorEventSent = true;
     flightElement.classList.add('active');
@@ -4049,7 +3596,7 @@ function createShaderProgram(gl, vertex, fragment) {
             flight.scale = flight.sourceScale*(1+.35*ramp(progress,0,.32));
             if (progress >= 1) {
               setIconScale(0);
-              surprise.classList.add('flight-away');
+              surprise?.classList.add('flight-away');
               setFlightTrajectory(true,false);
               setFlightSpin(flight.duration);
             }
@@ -4094,10 +3641,10 @@ function createShaderProgram(gl, vertex, fragment) {
     flight.reached = false;
     flight.phase = 0;
     flightElement.classList.remove('active');
-    surprise.classList.remove('flight-away');
+    surprise?.classList.remove('flight-away');
     if (flight.toFace) {
       restoreIcon();
-      surprise.classList.add('flight-worn');
+      surprise?.classList.add('flight-worn');
       shadesOn = true;
       shadesAt = now;
       shadeAgeOffset = .58;
@@ -4118,7 +3665,7 @@ function createShaderProgram(gl, vertex, fragment) {
       impactImpulsePending = true;
       dispatchShades('impact');
     } else {
-      surprise.classList.remove('flight-worn');
+      surprise?.classList.remove('flight-worn');
       shadesOn = false;
       shadesAt = -Infinity;
       shadeAgeOffset = 0;
@@ -4127,7 +3674,7 @@ function createShaderProgram(gl, vertex, fragment) {
       shadeAlpha = 0;
       shadeHinge = 1.25;
       shadeVisor = 0;
-      surprise.classList.add('flight-moving');
+      surprise?.classList.add('flight-moving');
       catchScale = 1.4;
       catchVelocity = -2;
       catchActive = true;
@@ -4430,7 +3977,7 @@ function createShaderProgram(gl, vertex, fragment) {
           }
           pass(composite,null,{source:scene,bloom:u[0],flare:chain.streak[1],shafts:chain.rays},
             {strength:[moving?.21:.135,1.1*flare,.27*flare],
-              rhythm:[Number(!!dj && !reduce.matches),beats*.095+.41*Math.sin(elapsed*.95),bounce],tint,focus,leftEye,rightEye});
+              rhythm:[0,.41*Math.sin(elapsed*.95),0],tint,focus,leftEye,rightEye});
           gl.activeTexture(gl.TEXTURE0);
           gl.enable(gl.DEPTH_TEST);
         }
@@ -4954,8 +4501,7 @@ function createShaderProgram(gl, vertex, fragment) {
           steel = 6+32*horizon+58*rim+shine*(36+219*horizon)*(.24+.76*vertical);
           steel += (51*border+99*bevel)*(.3+.7*vertical);
           const reflection = bell(windowX-.45*sweepX,.065)*vertical;
-          steel += reflection*(42+67*sparkle);
-          steel += 45*reflection*bass;
+          steel += reflection*42;
           const path = Math.abs(y-bottom-.022);
           const rail = 1-ramp(path,.002,.01);
           const tracer = 1-ramp(Math.abs(edge-.54+.66*faceState.hud[0]),0,.13);
@@ -5254,11 +4800,11 @@ function createShaderProgram(gl, vertex, fragment) {
       haze.putImageData(sample,0,0);
       context.save();
       context.globalCompositeOperation = 'lighter';
-      context.globalAlpha = .075+.06*bass;
+      context.globalAlpha = .075;
       context.drawImage(glow,0,0,width,height);
       veil.clearRect(0,0,diffuse.width,diffuse.height);
       veil.drawImage(glow,0,0,diffuse.width,diffuse.height);
-      context.globalAlpha = .18+.08*bass;
+      context.globalAlpha = .18;
       context.drawImage(diffuse,0,0,width,height);
       context.globalAlpha = 1;
       const cx = side*.5*(1+faceState.offset[0]);
@@ -5277,38 +4823,12 @@ function createShaderProgram(gl, vertex, fragment) {
       }
       context.globalAlpha = 1;
       context.translate(cx,cy);
-      if (dj && !reduce.matches) {
-        context.save();
-        context.globalCompositeOperation = 'destination-over';
-        for (let i=0;i<4;i++) {
-          context.save();
-          context.rotate(i*Math.PI/2+Math.sin(elapsed*.95+i)*.41+beats*.095);
-          const reach = side*.58;
-          const cone = context.createLinearGradient(0,0,0,-reach);
-          const tint = i%2 ? '94,182,255' : '208,92,255';
-          cone.addColorStop(0,'rgba('+tint+',0)');
-          cone.addColorStop(.53,'rgba('+tint+','+(.16+.26*bounce)+')');
-          cone.addColorStop(1,'rgba('+tint+',0)');
-          context.fillStyle = cone;
-          for (let j=1;j<=6;j++) {
-            context.globalAlpha = .18;
-            const spread = side*(.018+j*.017);
-            context.beginPath();
-            context.moveTo(0,0);
-            context.lineTo(-spread,-reach);
-            context.lineTo(spread,-reach);
-            context.fill();
-          }
-          context.restore();
-        }
-        context.restore();
-      }
       if (!reduce.matches && shellReveal>.6) {
         context.fillStyle = 'rgb('+Array.from(center,c=>Math.round(135+120*c)).join(',')+')';
         for (const mote of motes) {
           const phase = mote.angle+elapsed*mote.speed;
           const distance = side*mote.radius;
-          context.globalAlpha = (.12+.25*Math.sin(phase*3)**2)*(dj ? 1+sparkle : .48);
+          context.globalAlpha = (.12+.25*Math.sin(phase*3)**2)*.48;
           const size = side*.0025*(1+.45*Math.cos(phase*2));
           context.beginPath();
           context.arc(distance*Math.cos(phase),distance*Math.sin(phase)*.86,size,0,Math.PI*2);
@@ -5319,8 +4839,8 @@ function createShaderProgram(gl, vertex, fragment) {
     }
     function render() {
       if (!image) return;
-      sweepX = Math.cos(elapsed*.36+faceState.tilt[0]+(dj ? .43*beats : 0));
-      sweepY = Math.sin(elapsed*.36+faceState.tilt[0]+(dj ? .43*beats : 0));
+      sweepX = Math.cos(elapsed*.36+faceState.tilt[0]);
+      sweepY = Math.sin(elapsed*.36+faceState.tilt[0]);
       samples.fill(0);
       depth.fill(-Infinity);
       prepareLighting();
@@ -5491,9 +5011,7 @@ function createShaderProgram(gl, vertex, fragment) {
     const started=performance.now();
     tuneFrames(dt);
     if (!reduce.matches) elapsed += dt/1000;
-    if(outro && (reduce.matches || now-outro.start>=2900)) finishOutro(reduce.matches);
     updateSystems(now,dt);
-    updateBeat(now);
     animateFace(now,reduce.matches ? 0 : elapsed,dt);
     updateFlight(now,dt);
     if (flight.active && flight.reached) {
@@ -5761,7 +5279,7 @@ function createShaderProgram(gl, vertex, fragment) {
       shadeVisor = Number(turningOn);
       shadeHudX = shadeHudY = 0;
       restoreIcon();
-      surprise.classList.toggle('flight-worn',turningOn);
+      surprise?.classList.toggle('flight-worn',turningOn);
       updateShades(now,true);
       bloom.classList.toggle('shades',turningOn);
       dispatchShades(turningOn ? 'start-on' : 'start-off');
@@ -5786,10 +5304,10 @@ function createShaderProgram(gl, vertex, fragment) {
       shadesAt = -Infinity;
       shadeAgeOffset = 0;
       if (turningOn) {
-        surprise.classList.add('flight-away','flight-moving');
+        surprise?.classList.add('flight-away','flight-moving');
         setIconScale(0);
       } else {
-        surprise.classList.add('flight-away','flight-moving');
+        surprise?.classList.add('flight-away','flight-moving');
         headSpring.tiltYVelocity = -.85;
         headSpring.offsetVelocity = .55;
         physicsActive = true;
@@ -5837,7 +5355,6 @@ function createShaderProgram(gl, vertex, fragment) {
     restart();
   }
 
-  surprise.addEventListener('click',toggleDJ);
   bloom.oncontextmenu = event => { if (held) event.preventDefault(); };
   bloom.onpointerdown = event => {
     if (!event.isPrimary || event.button !== 0 || held) return;
@@ -5895,8 +5412,6 @@ function createShaderProgram(gl, vertex, fragment) {
     if (dragged && event.detail) event.stopImmediatePropagation();
   },true);
   bloom.onclick = event => {
-    if(outro) return finishOutro(true);
-    if (dj) return toggleDJ();
     if(event.detail&&!reduce.matches&&handshake(performance.now()))return;
     if (tapReaction(event)) return;
     if (!event.detail) disturb(0,.12,.54);

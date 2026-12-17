@@ -249,7 +249,7 @@ window.kenFilaments = (() => {
 
   const main = document.querySelector('main');
   const allLabels = main.querySelectorAll(
-    '.name, #sound-label, .intro p, #surprise span, section h2, .email a'
+    '.name, #sound-label, .intro p, section h2, .email a'
   );
   const labels = Array.from(allLabels).filter(label => {
     const rect = label.getBoundingClientRect();

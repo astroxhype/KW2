@@ -138,27 +138,7 @@ h1 { gap: 11px; font-size: 25px; font-weight: 570; letter-spacing: -.055em; }
   letter-spacing: -.018em;
   white-space: nowrap;
 }
-#surprise { gap: 9px; margin: 4px 0 -6px; padding-block: 10px; }
-#surprise svg {
-  width: 22px;
-  color: var(--accent);
-  stroke: none;
-  fill: currentColor;
-  transform: scale(var(--flight-icon-scale,1));
-  transition: transform .32s, opacity .16s;
-}
-#surprise:hover svg { transform: scale(1.12); }
-#surprise.flight-moving svg { transition: none; }
-#surprise.flight-moving:hover svg { transform: scale(var(--flight-icon-scale,1)); }
-#surprise.flight-worn svg { opacity: .35; }
-#surprise.flight-worn svg path:first-child {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-}
-#surprise.flight-worn svg path + path { display: none; }
-#surprise.flight-away svg { opacity: 0; }
-#surprise:hover, .email a:hover { color: var(--accent); }
+.email a:hover { color: var(--accent); }
 section { margin-top: 36px; }
 section h2 {
   margin-bottom: 8px;
@@ -166,8 +146,7 @@ section h2 {
   color: #aaa8ad;
   letter-spacing: -.016em;
 }
-#surprise, #sound { transition: transform .32s, color .25s; }
-#surprise:active { transform: scale(.975); }
+#sound { transition: transform .32s, color .25s; }
 #sound:active { transform: scale(.94); }
 @media (hover: hover) {
   #copy:hover, #sound:hover { color: var(--ink); }
@@ -276,12 +255,11 @@ section h2 {
     animation: develop var(--sweep, .9s) linear var(--start, .9s) backwards;
   }
   #sound { --enter: 2.63s; }
-  #surprise { --enter: 2.62s; }
   .email, .socials { --enter: 2.85s; }
-  .arriving :is(#sound, #surprise, .email, .socials) {
+  .arriving :is(#sound, .email, .socials) {
     animation: wait-for-opening var(--enter) step-end;
   }
-  .arriving :is(.wave, #surprise svg, #copy) {
+  .arriving :is(.wave, #copy) {
     animation: fit .33s var(--enter) cubic-bezier(.22,.72,.32,1.3) backwards;
   }
   .arriving .signature path { animation: write .63s 2.86s ease-out backwards; }
@@ -366,23 +344,8 @@ section h2 {
   55% {opacity:.72;transform:translate(-2px,-4px)}
 }
 @media(prefers-reduced-motion:reduce){.dream{display:none}}
-#deck {position:fixed;bottom:18px;left:18px;width:min(340px,calc(100vw - 36px));z-index:12;background:#171717;border:1px solid #ffffff24;box-shadow:0 10px 38px #0008;border-radius:16px;padding:5px}
-#deck iframe {display:block;width:100%;height:152px;border:0;border-radius:12px}
-#deck div {display:flex;justify-content:space-between;align-items:center;padding:10px;font-size:13px}
-#deck button {color:var(--accent);font:inherit}
-@media(max-width:760px),(max-height:520px){#deck{top:12px;bottom:auto}#deck iframe{height:80px}}
 
 
-.cooling-mist {
-  position:absolute;z-index:2;pointer-events:none;width:9%;aspect-ratio:1;
-  background:radial-gradient(ellipse,#d8edff99,transparent 70%);
-  animation:vent 1.24s ease-out both;opacity:0;mix-blend-mode:screen;
-}
-@keyframes vent {
-  0% {transform:translate(-50%,-30%) scale(.23);opacity:0}
-  23% {opacity:.42}
-  100% {transform:translate(calc(-50% + var(--drift)),-225%) scale(1.85);opacity:0}
-}
 
 .energy-spark {
   position:absolute;z-index:2;pointer-events:none;width:3px;height:10px;border-radius:999px;
@@ -459,14 +422,11 @@ h1,.email a,#sound {white-space:nowrap}
 .socials {gap:2px 24px}
 .socials a,.socials button {transition:color .18s,transform .22s}
 .socials img,.email img {opacity:.9}
-#surprise {position:relative;min-height:44px}
-#surprise span {transition:color .2s}
 #rig::before,#rig.eclipsed::after {will-change:transform}
 #status {position:absolute;top:100%;left:0;z-index:2;pointer-events:none}
 #status:not(:empty) {padding:3px 9px;border-radius:6px;background:#202024;color:var(--ink);top:auto;bottom:100%}
 @media(hover:hover) {
   .socials :is(a,button):hover {transform:translateY(-2px)}
-  #surprise:hover {transform:translateX(2px)}
 }
 @media(max-width:700px) {
   main {padding-bottom:calc(var(--size) * .77 + env(safe-area-inset-bottom))}
@@ -483,7 +443,7 @@ h1,.email a,#sound {white-space:nowrap}
   h1 {font-size:21px;gap:8px}
 }
 @media(prefers-reduced-motion:reduce) {
-  .socials :is(a,button):hover,#surprise:hover {transform:none}
+  .socials :is(a,button):hover {transform:none}
 }
 
 .arriving .ink{animation:develop var(--sweep,.9s) linear var(--start,.9s) backwards,entry-glow .78s ease-out var(--start,.9s)}
@@ -501,33 +461,7 @@ h1,.email a,#sound {white-space:nowrap}
   32% {color:var(--entry-eye)}
   58% {color:color-mix(in srgb,var(--entry-b) 65%,white)}
 }
-.arriving .ink :is(strong,em),.arriving .name.ink,.arriving #surprise span.ink{
+.arriving .ink :is(strong,em),.arriving .name.ink{
   animation:develop var(--sweep,.9s) linear var(--start,.9s) backwards,entry-glow .9s ease-out var(--start,.9s),spectral-ink 1s ease-in-out var(--start,.9s)
 }
 .arriving .ink :is(strong,em){animation-name:spectral-ink;animation-delay:calc(var(--start,.9s) + .15s)}
-#deck [hidden] {display:none}
-#deck .deck-actions, #local-bar {gap:10px;flex-wrap:wrap}
-#track-status {flex:1;min-width:70px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#deck .song-picker {position:relative;cursor:pointer;color:var(--accent);padding:7px 0}
-.song-picker input {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
-.song-picker:focus-within {outline:2px solid currentColor;outline-offset:3px}
-#deck:has(#local-bar:not([hidden])) .deck-actions a {display:none}
-
-/* Give the moving arms and light cones a full projection during a set. */
-#bloom.performing:not(.on-stage) {
-  --size:min(48vw, 66svh, 640px);
-  height:var(--size);
-  bottom:1svh;
-  right:1vw;
-}
-#bloom.performing:not(.on-stage) canvas {
-  inset:0;
-  width:100%;
-  height:100%;
-}
-@media(max-width:760px) and (orientation:portrait) {
-  #bloom.performing:not(.on-stage) {
-    --size:min(98vw, 48svh);
-    right:calc(50vw - var(--size) / 2);
-  }
-}

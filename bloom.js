@@ -150,6 +150,39 @@ function createShaderProgram(gl, vertex, fragment) {
   ];
   for (let i=0; i<9; i++) lamps.set([1,104/255,27/255,0],i*4);
   let lastTap = -Infinity;
+  const weatherNow = new Float32Array(4);
+  const weatherTarget = {condense:0,frost:0,heat:0,wind:0};
+  let gustClock = 0;
+  (async () => {
+    try {
+      let lat,lon;
+      try {
+        const pos = await new Promise((resolve,reject) => {
+          if (!navigator.geolocation) { reject(); return; }
+          navigator.geolocation.getCurrentPosition(resolve,reject,{timeout:5000,maximumAge:36e5});
+          setTimeout(reject,6000);
+        });
+        lat = pos.coords.latitude; lon = pos.coords.longitude;
+      } catch {
+        const ip = await (await fetch('https://ipapi.co/json/')).json();
+        lat = ip.latitude; lon = ip.longitude;
+      }
+      if (lat == null || lon == null) return;
+      const res = await (await fetch('https://api.open-meteo.com/v1/forecast?latitude='+lat+'&longitude='+lon+'&current=temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m')).json();
+      const c = res.current;
+      if (!c) return;
+      weatherTarget.condense = Math.min(1,(c.precipitation>0?.55:0)+Math.max(0,(c.relative_humidity_2m-62)/52)+((c.weather_code===45||c.weather_code===48)?.45:0));
+      weatherTarget.frost = Math.min(1,Math.max(0,(2.5-c.temperature_2m)/9));
+      weatherTarget.heat = Math.min(1,Math.max(0,(c.temperature_2m-24)/10));
+      weatherTarget.wind = Math.min(1,c.wind_speed_10m/45);
+    } catch {}
+  })();
+  window.kenWeather = (condense,frost,heat,wind) => {
+    weatherTarget.condense = condense;
+    weatherTarget.frost = frost;
+    weatherTarget.heat = heat;
+    weatherTarget.wind = wind;
+  };
   const pointer = {x: 0, y: 0, time: -Infinity};
   const pose = {
     x: 0, y: 0, eyeX: 0, eyeY: 0, press: 0, yaw: 0, pitch: 0,
@@ -417,9 +450,13 @@ function createShaderProgram(gl, vertex, fragment) {
     if(reduce.matches){thermal=0;return;}
     // Mechanical work, taps and sustained interaction soak heat into the
     // shell. It builds on a fast curve and dissipates on a much slower one.
+    weatherNow[0]+=(weatherTarget.condense-weatherNow[0])*(1-Math.exp(-dt/20000));
+    weatherNow[1]+=(weatherTarget.frost-weatherNow[1])*(1-Math.exp(-dt/20000));
+    weatherNow[2]+=(weatherTarget.heat-weatherNow[2])*(1-Math.exp(-dt/20000));
+    weatherNow[3]+=(weatherTarget.wind-weatherNow[3])*(1-Math.exp(-dt/20000));
     const exertion=Math.min(1,mechanics[0]*.48+(held?.5:0)+
       beat(now-Math.max(lastTap,impactTime),0,125,300,840)*.6+
-      (now-lastInput<2600?.14:0)+beat(bootAge,.87,1.19,1.99,2.57)*.3);
+      (now-lastInput<2600?.14:0)+beat(bootAge,.87,1.19,1.99,2.57)*.3+weatherNow[2]*.22);
     thermal+=(exertion-thermal)*(1-Math.exp(-dt/(exertion>thermal?2600:8000)));
     if(thermal>.4 && now-ventAt>7500 && !hero){
       ventAt=now;
@@ -431,7 +468,7 @@ function createShaderProgram(gl, vertex, fragment) {
       for(const {i} of order.slice(0,2)){
         const pos=[0,0];
         projectMascotPoint(pos,axes[i][0]*.77,axes[i][1]*.77,.12);
-        for(let j=0;j<3;j++){
+        for(let j=0;j<(weatherNow[1]>.35?5:3);j++){
           const fog=document.createElement('i');
           fog.className='cooling-mist';
           fog.setAttribute('aria-hidden','true');
@@ -442,6 +479,15 @@ function createShaderProgram(gl, vertex, fragment) {
           bloom.append(fog);
           setTimeout(()=>fog.remove(),1750);
         }
+      }
+    }
+    if(weatherNow[3]>.05 && !hero){
+      gustClock-=dt;
+      if(gustClock<=0){
+        gustClock=1500+Math.random()*4200/(weatherNow[3]+.1);
+        headSpring.offsetVelocity+=(Math.random()-.5)*weatherNow[3]*.42;
+        headSpring.tiltXVelocity+=(Math.random()-.5)*weatherNow[3]*.34;
+        headSpring.tiltZVelocity+=(Math.random()-.5)*weatherNow[3]*.26;
       }
     }
   }
@@ -2681,7 +2727,7 @@ function createShaderProgram(gl, vertex, fragment) {
     uniform float shadow;
     uniform float visor;
     uniform vec2 hud;
-    uniform vec4 vfx,studio,optics,storm,eclipse,mechanics;
+    uniform vec4 vfx,studio,optics,storm,eclipse,mechanics,weatherFx;
     out vec4 color;
 
     // Rectangular studio lights reflected in the clear coat.
@@ -2960,7 +3006,19 @@ function createShaderProgram(gl, vertex, fragment) {
       base = mix(base,vec3(.047,.043,.034),recess*.13);
       base += vec3(.15,.17,.2)*groove*drive.x;
       float spill = .25*(1.-smoothstep(.0,.105,dist));
-      return base+lamp.w*((led+vec3(.27))*strip+led*spill);
+      vec3 lit = base+lamp.w*((led+vec3(.27))*strip+led*spill);
+      // Weather film: humid air mists the casing and leaves droplets,
+      // freezing air grows crystals that collect in the seams.
+      float mist = weatherFx.x*smoothstep(.25,.9,.5+.5*sin(local.x*23.+sin(local.y*17.))*sin(local.y*29.+sin(local.x*13.)));
+      lit = mix(lit,vec3(.42,.47,.53),mist*.22);
+      vec2 cell = floor(local.xy*140.);
+      float drop = step(.993,fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453));
+      lit += vec3(.5,.6,.7)*drop*weatherFx.x*weatherFx.x*.55;
+      float edgeFrost = weatherFx.y*(1.-smoothstep(.0,.12,dist));
+      lit += vec3(.6,.72,1.)*edgeFrost*.34;
+      float crystal = weatherFx.y*smoothstep(.55,.95,sin(local.x*61.+local.z*37.)*sin(local.y*53.-local.z*29.));
+      lit += vec3(.62,.75,1.)*crystal*.26;
+      return lit;
     }
 
     // Cook-Torrance specular with GGX distribution, Smith visibility and
@@ -3826,7 +3884,7 @@ function createShaderProgram(gl, vertex, fragment) {
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
     const locations = {};
-    for (const key of ['rotation','offset','gaze','lids','residual','lensMotor','facetDrive','charge','focus','scan','power','pigment','layer','wear','glint','shadow','hinge','visor','hud','vfx','mechanics','studio','optics','storm','eclipse','eyeFx']) {
+    for (const key of ['rotation','offset','gaze','lids','residual','lensMotor','facetDrive','charge','focus','scan','power','pigment','layer','wear','glint','shadow','hinge','visor','hud','vfx','mechanics','studio','optics','storm','eclipse','eyeFx','weatherFx']) {
       locations[key] = gl.getUniformLocation(program,key);
     }
     locations.palms = gl.getUniformLocation(program,'palms[0]');
@@ -4153,6 +4211,7 @@ function createShaderProgram(gl, vertex, fragment) {
       gl.uniform2fv(u.offset,faceState.offset);
       gl.uniform2fv(u.collars,collars);
       gl.uniform4fv(u.actuators,actuators);
+      gl.uniform4fv(u.weatherFx,weatherNow);
       gl.uniform1i(u.liquid,liquid);
       if (liquid && uploadedWaveRevision!==waveRevision) {
         gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,grid,grid,gl.RGBA,gl.UNSIGNED_BYTE,flow);

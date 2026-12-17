@@ -2388,12 +2388,15 @@ function createShaderProgram(gl, vertex, fragment) {
     if(!wasVisible)return;
     alloy.style.display='none';wasVisible=false;
   }
+  let lastIntroAlloyFrame=-Infinity;
   function renderAlloy(now,dt){
     const intro=!!hero,impact=(now-Math.max(lastTap,impactTime))*.001;
     const burst=impact>=0 && impact<1.03;
     if(reduce.matches||nap||(!intro&&!burst&&!dj)||intro&&(bootAge<.36||bootAge>1.89)){
       hideAlloy();return;
     }
+    if(intro && now-lastIntroAlloyFrame<30)return;
+    if(intro)lastIntroAlloyFrame=now;
     if(!alloy)initAlloy();
     if(!spray)return;
     if(!wasVisible){
@@ -2405,7 +2408,7 @@ function createShaderProgram(gl, vertex, fragment) {
     spray.clearRect(0,0,size,size);
     if(dt>pacing.interval*1.4)quality=Math.max(.24,quality-.08);
     else if(dt<pacing.interval*1.14)quality=Math.min(1,quality+.012);
-    const limit=Math.floor((intro?Math.min(240,cloud.length):burst?176:65)*quality*[1,.75,.5,.32][pacing.tier]);
+    const limit=Math.floor((intro?Math.min(120,cloud.length):burst?176:65)*quality*[1,.75,.5,.32][pacing.tier]);
     const tint=intro?openings[openingID][2]:null;
     spray.fillStyle=tint?'rgb('+tint.join(',')+')':lampColor(8);
     for(let i=0;i<limit;i++){
@@ -4367,7 +4370,7 @@ function createShaderProgram(gl, vertex, fragment) {
         }
         ready = ready && gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
         const level = shift => target(Math.max(1,width>>shift),Math.max(1,height>>shift));
-        const start=allocatedTier>=1?2:1;
+        const start=allocatedTier===3?3:allocatedTier>=1?2:1;
         const levels = [start,start+1,start+2,start+3].map(level);
         chain = {down:levels,up:[start,start+1,start+2].map(level),streak:[level(start+1),level(start+1)],rays:level(start+1)};
         gl.bindFramebuffer(gl.FRAMEBUFFER,null);
@@ -4396,7 +4399,7 @@ function createShaderProgram(gl, vertex, fragment) {
       }
       return {
         begin() {
-          const tier = hero || devicePixelRatio>=2 ? 2 : Math.min(2,pacing.tier);
+          const tier = hero ? 3 : devicePixelRatio>=2 ? 2 : Math.min(2,pacing.tier);
           if (canvas.width !== width || canvas.height !== height || allocatedTier!==tier) allocate(tier);
           if (!ready) return false;
           gl.bindFramebuffer(gl.FRAMEBUFFER,msaa);
@@ -4417,7 +4420,7 @@ function createShaderProgram(gl, vertex, fragment) {
           const {down: d, up: u} = chain;
           pass(prefilter,d[0],{source:scene},{threshold:.56});
           const moving=hero && bootAge>=1.18;
-          const depth=moving?2:d.length;
+          const depth=hero?2:d.length;
           for (let i = 1; i < depth; i++) pass(down,d[i],{source:d[i-1]});
           for (let i = depth-2; i >= 0; i--) pass(up,u[i],{source:i === depth-2 ? d[i+1] : u[i+1],base:d[i]});
           if(flare>0){
@@ -5467,13 +5470,16 @@ function createShaderProgram(gl, vertex, fragment) {
 
   const frameInterval=1000/120;
   let nextRender=0;
+  let renderInterval=frameInterval;
   function frameDue(now){
-    if(reduce.matches || !nextRender || now-nextRender>frameInterval*2){
-      nextRender=now+frameInterval;
+    const interval=hero ? 1000/60 : frameInterval;
+    if(interval!==renderInterval){nextRender=0;renderInterval=interval;}
+    if(reduce.matches || !nextRender || now-nextRender>interval*2){
+      nextRender=now+interval;
       return true;
     }
     if(now+.6<nextRender)return false;
-    nextRender+=frameInterval*(1+Math.floor((now+.6-nextRender)/frameInterval));
+    nextRender+=interval*(1+Math.floor((now+.6-nextRender)/interval));
     return true;
   }
   function draw(now) {
@@ -5520,7 +5526,8 @@ function createShaderProgram(gl, vertex, fragment) {
     if (!side) return;
     // One allocation throughout the intro. Crop the eye shot via the viewport.
     if(hero){
-      const projection=Math.ceil(Math.min(2304,side*hero.scale*2.42*Math.max(1.5,devicePixelRatio)));
+      const density=Math.min(2.2,Math.max(1.5,devicePixelRatio));
+      const projection=Math.ceil(Math.min(1512,side*hero.scale*2.42*density));
       const w=projection-2*Math.floor(projection*.16),h=w;
       const full=hero.macro?projection:w;
       const dx=(full-w)/2,dy=dx,unit=side/full;

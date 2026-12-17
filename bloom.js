@@ -292,6 +292,31 @@ function createShaderProgram(gl, vertex, fragment) {
       resize();
       addEventListener('resize', resize);
       const drops = [], flakes = [], motes = [], banks = [], splashes = [];
+      // Pixel-accurate silhouette: the rendered mascot is downscaled into a
+      // small alpha mask so rain impacts land exactly on the visible metal.
+      const MASKW = 96, MASKH = 64;
+      const maskCv = document.createElement('canvas');
+      maskCv.width = MASKW; maskCv.height = MASKH;
+      const maskCx = maskCv.getContext('2d',{willReadFrequently:true});
+      let mask = null, maskRect = null, maskAt = 0;
+      const captureMask = () => {
+        try {
+          if (typeof canvas==='undefined' || !canvas || canvas.hidden) return;
+          const r = canvas.getBoundingClientRect();
+          if (r.width<4 || r.height<4) return;
+          maskCx.clearRect(0,0,MASKW,MASKH);
+          maskCx.drawImage(canvas,0,0,MASKW,MASKH);
+          mask = maskCx.getImageData(0,0,MASKW,MASKH).data;
+          maskRect = r;
+        } catch {}
+      };
+      const hitsMetal = (x,y) => {
+        if (!mask || !maskRect) return false;
+        const mx = Math.floor((x-maskRect.left)/maskRect.width*MASKW);
+        const my = Math.floor((y-maskRect.top)/maskRect.height*MASKH);
+        if (mx<0 || my<0 || mx>=MASKW || my>=MASKH) return false;
+        return mask[(my*MASKW+mx)*4+3]>40;
+      };
       const bloomEl = document.querySelector('#bloom');
       let silhouette = null;
       const setBeam = v => { envShared.beam = v; };
@@ -323,6 +348,7 @@ function createShaderProgram(gl, vertex, fragment) {
         last = now;
         if (!W) return;
         const cond = weatherNow[0], frost = weatherNow[1], heat = weatherNow[2], wind = weatherNow[3];
+        if (now-maskAt>120) { maskAt = now; captureMask(); }
         cx.clearRect(0,0,W,H);
         // fog banks: broad soft masses sliding horizontally with the wind
         const foggy = Math.max(cond*.55,frost*.3);
@@ -353,19 +379,20 @@ function createShaderProgram(gl, vertex, fragment) {
           for (const d of drops) {
             d.y += d.v*dt;
             d.x += slant*dt*.8;
-            let hit = false;
-            for (const c of colliders) {
-              const dx = d.x-c.x, dy = d.y-c.y;
-              if (dx*dx+dy*dy < c.r*c.r) {
-                // Impact: the drop dies on the shell as a splash of micro-drops.
-                for (let k=0;k<4;k++) splashes.push({x:d.x,y:d.y,vx:(Math.random()-.5)*110,vy:-40-Math.random()*95,life:.34+Math.random()*.16,t:0});
-                if (splashes.length>180) splashes.splice(0,splashes.length-180);
-                d.y = -20-Math.random()*40; d.x = Math.random()*W;
-                hit = true;
-                break;
+            let hit = hitsMetal(d.x,d.y);
+            if (!hit && !mask) {
+              for (const c of colliders) {
+                const dx = d.x-c.x, dy = d.y-c.y;
+                if (dx*dx+dy*dy < c.r*c.r) { hit = true; break; }
               }
             }
-            if (hit) continue;
+            if (hit) {
+              // Impact: the drop dies on the shell as a splash of micro-drops.
+              for (let k=0;k<4;k++) splashes.push({x:d.x,y:d.y,vx:(Math.random()-.5)*110,vy:-40-Math.random()*95,life:.34+Math.random()*.16,t:0});
+              if (splashes.length>180) splashes.splice(0,splashes.length-180);
+              d.y = -20-Math.random()*40; d.x = Math.random()*W;
+              continue;
+            }
             if (d.y>H+30) { d.y = -20-Math.random()*40; d.x = Math.random()*W; }
             const len = 9+d.v*.02;
             if (envShared.beam) {
@@ -5577,7 +5604,7 @@ function createShaderProgram(gl, vertex, fragment) {
 
   function startRenderer() {
     try {
-      gl = canvas.getContext('webgl2',{alpha:true,antialias:false,powerPreference:'high-performance'});
+      gl = canvas.getContext('webgl2',{alpha:true,antialias:false,powerPreference:'high-performance',preserveDrawingBuffer:true});
       if (gl && !gl.isContextLost()) {
         paint = renderer();
         canvas.hidden = false;

@@ -306,10 +306,10 @@ function createShaderProgram(gl, vertex, fragment) {
         const pos = [0,0];
         for (const [ax,ay] of axes) {
           projectMascotPoint(pos,ax*.77,ay*.77,.1);
-          colliders.push({x:pos[0],y:pos[1]-skylineTop,r:r.width*.155});
+          colliders.push({x:pos[0],y:pos[1]-skylineTop,r:r.width*.115});
         }
         projectMascotPoint(pos,0,0,0);
-        colliders.push({x:pos[0],y:pos[1]-skylineTop,r:r.width*.34});
+        colliders.push({x:pos[0],y:pos[1]-skylineTop,r:r.width*.27});
         silhouette = colliders[0];
       };
       setTimeout(measure, 800);
@@ -388,7 +388,9 @@ function createShaderProgram(gl, vertex, fragment) {
           }
           // Splash micro-drops bounce and die fast.
           if (splashes.length) {
-            cx.fillStyle = 'rgba(200,228,252,.6)';
+            cx.strokeStyle = 'rgba(215,238,255,.85)';
+            cx.lineWidth = 1.4;
+            cx.beginPath();
             for (let i=splashes.length-1;i>=0;i--) {
               const p = splashes[i];
               p.t += dt;
@@ -396,8 +398,10 @@ function createShaderProgram(gl, vertex, fragment) {
               p.vy += 640*dt;
               p.x += p.vx*dt;
               p.y += p.vy*dt;
-              cx.fillRect(p.x,p.y,1.2,1.2);
+              cx.moveTo(p.x,p.y);
+              cx.lineTo(p.x-p.vx*.016,p.y-p.vy*.016);
             }
+            cx.stroke();
           }
         } else drops.length = 0;
         // snow flurries

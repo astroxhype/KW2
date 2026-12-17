@@ -1612,11 +1612,47 @@ function createShaderProgram(gl, vertex, fragment) {
 
   function startExpression(t) {
     const choice = Math.random();
-    expressionType = choice < 1/3 ? 1 : choice < 2/3 ? 2 : 3;
+    expressionType = choice < .2 ? 1 : choice < .4 ? 2 : choice < .6 ? 3 :
+      choice < .76 ? 4 : choice < .88 ? 5 : 6;
     expressionAt = t;
-    expressionEnd = t+(expressionType === 1 ? 1.2 : expressionType === 2 ? 1.4 : .7);
+    expressionEnd = t+(expressionType === 1 ? 1.2 : expressionType === 2 ? 1.4 :
+      expressionType === 3 ? .7 : expressionType === 4 ? 1.5 :
+      expressionType === 5 ? 2.2 : 1.7);
     expressionSide = Math.random() < .5 ? -1 : 1;
     nextExpressionAt = t+6+Math.random()*6;
+  }
+
+  // Expressions 4-6 layer animated gaze and LED glyphs onto the base pose:
+  // exasperated eye-roll, dizzy hypnotic spirals, and pulsing heart eyes.
+  window.kenExpress = type => {
+    const tNow = elapsed;
+    expressionType = type;
+    expressionAt = tNow;
+    expressionEnd = tNow+(type === 4 ? 1.5 : type === 5 ? 2.2 : type === 6 ? 1.7 : 1.2);
+    expressionSide = 1;
+    nextExpressionAt = expressionEnd+6;
+  };
+
+  function performEyeExpression(t) {
+    if (expressionType < 4 || !expressionType) return;
+    const u = Math.max(0,Math.min(1,(t-expressionAt)/(expressionEnd-expressionAt)));
+    const env = beat(t,expressionAt,expressionAt+.22,expressionEnd-.24,expressionEnd);
+    if (!env) return;
+    if (expressionType === 4) {
+      const spin = u*Math.PI*4*(expressionSide < 0 ? -1 : 1);
+      faceState.gaze[0] += Math.sin(spin)*.52*env;
+      faceState.gaze[1] += (.32+Math.cos(spin)*.3)*env;
+    } else if (expressionType === 5) {
+      expressionLED[0] = 1.5;
+      expressionLED[1] = env;
+      expressionLED[2] = t-expressionAt;
+      faceState.gaze[0] += Math.sin((t-expressionAt)*3.1)*.16*env;
+    } else {
+      expressionLED[0] = 6;
+      expressionLED[1] = env;
+      expressionLED[2] = t-expressionAt;
+      faceState.gaze[1] -= .12*env;
+    }
   }
 
   function animateFace(now, t, dt) {
@@ -1779,6 +1815,7 @@ function createShaderProgram(gl, vertex, fragment) {
     faceState.lids[1] = rightLid;
     faceState.gaze[0] = pose.eyeX;
     faceState.gaze[1] = pose.eyeY;
+    performEyeExpression(t);
     faceState.charge = pulse+.48*pose.press+.2*reaction+
       .25*(expressionType === 3 ? expressionProgress : 0);
     faceState.focus = squint;
@@ -2579,7 +2616,17 @@ function createShaderProgram(gl, vertex, fragment) {
       vec2 d=b-a;
       return length(p-a-d*clamp(dot(p-a,d)/dot(d,d),0.,1.));
     }
+    float sdHeart(vec2 p){
+      p.x=abs(p.x);
+      if(p.y+p.x>1.)return length(p-vec2(.25,.75))-.3535;
+      return sqrt(min(dot(p-vec2(0.,1.),p-vec2(0.,1.)),dot(p-.5*max(p.x+p.y,0.),p-.5*max(p.x+p.y,0.))))*sign(p.x-p.y);
+    }
     float markDistance(vec2 v){
+      if(expressionLED.x>5.5){
+        vec2 h=vec2(v.x*2.6,-(v.y+.004)*3.1)+vec2(0.,.34);
+        float scalePulse=1.+.12*sin(expressionLED.z*9.);
+        return sdHeart(h/( .16*scalePulse))*.16*scalePulse-.004;
+      }
       if(expressionLED.x>3.5){
         float frame=abs(max(abs(v.x)-.056,abs(v.y)-.031))-.0045;
         float tip=max(abs(v.x-.065)-.006,abs(v.y)-.012);
@@ -2706,6 +2753,7 @@ function createShaderProgram(gl, vertex, fragment) {
       float delta = (slot.x/.074 - scan*side)*6.;
       float band = exp(-delta*delta);
       vec3 ink=mix(pigment,vec3(.08,1.,.44),glyph*step(2.5,expressionLED.x)*(1.-step(3.5,expressionLED.x)));
+      ink=mix(ink,vec3(1.,.24,.5),glyph*step(5.5,expressionLED.x));
       core=mix(core,ink,glyph*.83);
       float lit = 1.-smoothstep(-pixel,pixel,lens);
       float microX = smoothstep(.28,.72,.5+.5*sin(slot.x*610.+sin(slot.y*43.)*.7));

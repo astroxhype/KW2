@@ -310,6 +310,44 @@ function createShaderProgram(gl, vertex, fragment) {
           maskRect = r;
         } catch {}
       };
+      // Lightning: midpoint-displacement bolts with branches, flicker and a
+      // scene-wide flash. Stored as a live bolt with a short lifetime.
+      let bolt = null, boltAt = -Infinity, nextBolt = 4000+Math.random()*5000;
+      const flashEl = document.createElement('div');
+      flashEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2;opacity:0;background:radial-gradient(ellipse at 50% 0%,#cfe4ffcc,#8fb4e866 45%,transparent 75%)';
+      document.body.append(flashEl);
+      const makeBolt = (x0) => {
+        const pts = [];
+        const gen = (x1,y1,x2,y2,disp,depth) => {
+          if (depth<=0) { pts.push([x2,y2]); return; }
+          const mx = (x1+x2)/2+(Math.random()-.5)*disp;
+          const my = (y1+y2)/2;
+          gen(x1,y1,mx,my,disp*.55,depth-1);
+          gen(mx,my,x2,y2,disp*.55,depth-1);
+        };
+        gen(x0,-10,x0+(Math.random()-.5)*120,H*.62,90,7);
+        const branches = [];
+        const nb = 1+Math.floor(Math.random()*3);
+        for (let b=0;b<nb;b++) {
+          const idx = 20+Math.floor(Math.random()*(pts.length-40));
+          const [bx,by] = pts[Math.max(0,Math.min(pts.length-1,idx))];
+          const bp = [];
+          const gen2 = (x1,y1,x2,y2,disp,depth) => {
+            if (depth<=0) { bp.push([x2,y2]); return; }
+            const mx = (x1+x2)/2+(Math.random()-.5)*disp;
+            const my = (y1+y2)/2;
+            gen2(x1,y1,mx,my,disp*.55,depth-1);
+            gen2(mx,my,x2,y2,disp*.55,depth-1);
+          };
+          gen2(bx,by,bx+(Math.random()<.5?-1:1)*(60+Math.random()*90),by+90+Math.random()*120,50,5);
+          branches.push(bp);
+        }
+        return {pts,branches};
+      };
+      window.kenStrike = () => {
+        boltAt = performance.now();
+        bolt = makeBolt(W*(.2+Math.random()*.6));
+      };
       const hitsMetal = (x,y) => {
         if (!mask || !maskRect) return false;
         const mx = Math.floor((x-maskRect.left)/maskRect.width*MASKW);
@@ -363,9 +401,50 @@ function createShaderProgram(gl, vertex, fragment) {
             g.addColorStop(0,'rgba(180,205,228,'+a+')');
             g.addColorStop(1,'rgba(180,205,228,0)');
             cx.fillStyle = g;
-            cx.fillRect(gx-gr,gy-gr*.55,gr*2,gr*1.1);
+            cx.fillRect(0,0,W,H);
           }
         }
+        // lightning: strikes when the storm is strong, flash lights the scene
+        const storminess = Math.min(1,cond*.55+wind*.7);
+        if (now-boltAt>nextBolt) {
+          if (storminess>.55 && !document.hidden) {
+            boltAt = now;
+            nextBolt = 2600+Math.random()*8000/storminess;
+            bolt = makeBolt(W*(.15+Math.random()*.7));
+          } else {
+            boltAt = now;
+            nextBolt = 2500;
+          }
+        }
+        const boltAge = now-boltAt;
+        if (bolt && boltAge<420) {
+          // flicker: bright strokes pulsing over the bolt's short life
+          const flick = (boltAge<90 || (boltAge>140 && boltAge<220) || boltAge>280&&boltAge<330) ? 1 : .18;
+          const fade = 1-boltAge/420;
+          cx.save();
+          cx.globalCompositeOperation = 'lighter';
+          cx.lineJoin = 'round';
+          for (const [w,a] of [[9,.16],[4,.45],[2,1]]) {
+            cx.strokeStyle = 'rgba(214,231,255,'+(a*flick*fade)+')';
+            cx.lineWidth = w;
+            cx.beginPath();
+            cx.moveTo(bolt.pts[0][0],bolt.pts[0][1]);
+            for (const [px,py] of bolt.pts) cx.lineTo(px,py);
+            cx.stroke();
+            for (const bp of bolt.branches) {
+              cx.beginPath();
+              cx.moveTo(bp[0][0],bp[0][1]);
+              for (const [px,py] of bp) cx.lineTo(px,py);
+              cx.stroke();
+            }
+          }
+          cx.restore();
+          flashEl.style.opacity = (.68*flick*fade).toFixed(3);
+        } else if (flashEl.style.opacity!=='0') {
+          flashEl.style.opacity = '0';
+          bolt = null;
+        }
+
         // rain streaks, slanted by the wind
         if (cond>.2 && frost<.5) {
           const want = Math.floor(cond*230);

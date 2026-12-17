@@ -183,6 +183,14 @@ function createShaderProgram(gl, vertex, fragment) {
     weatherTarget.heat = heat;
     weatherTarget.wind = wind;
   };
+  {
+    const presets = {rain:[.85,0,.1,.35],storm:[1,0,.15,.8],snow:[.5,.9,0,.3],freezing:[.2,1,0,.15],hot:[.1,0,1,.2],humid:[.8,0,.6,.1],windy:[.05,0,.3,.9]};
+    const pick = new URLSearchParams(location.search).get('weather');
+    if (pick && presets[pick]) {
+      window.kenWeather(...presets[pick]);
+      weatherNow.set(presets[pick]);
+    }
+  }
   const pointer = {x: 0, y: 0, time: -Infinity};
   const pose = {
     x: 0, y: 0, eyeX: 0, eyeY: 0, press: 0, yaw: 0, pitch: 0,

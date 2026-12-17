@@ -31,8 +31,6 @@ function createShaderProgram(gl, vertex, fragment) {
 
 (() => {
   const bloom = document.querySelector('#bloom');
-  const surprise = null;
-  const surpriseIcon = null;
   const canvas = bloom.firstElementChild;
   const flightElement = document.querySelector('#flight');
   let gl;
@@ -107,7 +105,6 @@ function createShaderProgram(gl, vertex, fragment) {
   let physicsActive = false;
   let iconScale = 1;
   let impactImpulsePending = false;
-  let surpriseIconWidth = 0;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   const modes = [
     {name:'Amber',rgb:[255,104,27]},
@@ -964,7 +961,6 @@ function createShaderProgram(gl, vertex, fragment) {
       shadeVisor = 0;
       shadeHudX = 1;
       shadeHudY = 0;
-      surprise?.classList.remove('flight-worn');
       return;
     }
     if (still) {
@@ -975,12 +971,10 @@ function createShaderProgram(gl, vertex, fragment) {
       shadeVisor = shadesOn ? 1 : 0;
       shadeHudX = 1;
       shadeHudY = 0;
-      surprise?.classList.toggle('flight-worn',shadesOn);
       return;
     }
     const age = Math.max(0,(now-shadesAt)/1000)+shadeAgeOffset;
     if (shadesOn) {
-      if (age >= .42) surprise?.classList.add('flight-worn');
       if (!still && !impactEventSent && age >= .42) {
         impactEventSent = true;
         dispatchShades('impact');
@@ -1035,7 +1029,6 @@ function createShaderProgram(gl, vertex, fragment) {
       shadeHudX = 1;
       shadeHudY = 0;
       shadesAt = -Infinity;
-      surprise?.classList.remove('flight-worn');
     }
   }
 
@@ -3300,23 +3293,17 @@ function createShaderProgram(gl, vertex, fragment) {
 
   function setIconScale(scale) {
     iconScale = scale;
-    surprise?.style.setProperty('--flight-icon-scale',String(scale));
   }
 
   function restoreIcon() {
-    surprise?.classList.remove('flight-away','flight-moving');
-    surprise?.style.removeProperty('--flight-icon-scale');
     iconScale = 1;
   }
 
   function projectIcon(out) {
-    const rect = surpriseIcon.getBoundingClientRect();
+    const rect = bloom.getBoundingClientRect();
     out[0] = rect.left+rect.width/2;
     out[1] = rect.top+rect.height/2;
-    if (!surpriseIconWidth) {
-      surpriseIconWidth = parseFloat(getComputedStyle(surpriseIcon).width) || 22;
-    }
-    return surpriseIconWidth;
+    return 22;
   }
 
   function setFlightTarget() {
@@ -3393,8 +3380,6 @@ function createShaderProgram(gl, vertex, fragment) {
     flight.visorStart = 1;
     flight.alpha = 1;
     flight.alphaStart = 1;
-    surprise?.classList.add('flight-moving');
-    surprise?.classList.remove('flight-away');
     setIconScale(iconScale);
     flightElement.classList.add('active');
     drawFlight();
@@ -3421,7 +3406,6 @@ function createShaderProgram(gl, vertex, fragment) {
     flight.reached = false;
     setFlightTrajectory(false,true);
     setFlightSpin(flight.duration);
-    surprise?.classList.add('flight-moving','flight-away');
     if (!visorEventSent) dispatchShades('visor');
     visorEventSent = true;
     flightElement.classList.add('active');
@@ -3596,7 +3580,6 @@ function createShaderProgram(gl, vertex, fragment) {
             flight.scale = flight.sourceScale*(1+.35*ramp(progress,0,.32));
             if (progress >= 1) {
               setIconScale(0);
-              surprise?.classList.add('flight-away');
               setFlightTrajectory(true,false);
               setFlightSpin(flight.duration);
             }
@@ -3641,10 +3624,8 @@ function createShaderProgram(gl, vertex, fragment) {
     flight.reached = false;
     flight.phase = 0;
     flightElement.classList.remove('active');
-    surprise?.classList.remove('flight-away');
     if (flight.toFace) {
       restoreIcon();
-      surprise?.classList.add('flight-worn');
       shadesOn = true;
       shadesAt = now;
       shadeAgeOffset = .58;
@@ -3665,7 +3646,6 @@ function createShaderProgram(gl, vertex, fragment) {
       impactImpulsePending = true;
       dispatchShades('impact');
     } else {
-      surprise?.classList.remove('flight-worn');
       shadesOn = false;
       shadesAt = -Infinity;
       shadeAgeOffset = 0;
@@ -3674,7 +3654,6 @@ function createShaderProgram(gl, vertex, fragment) {
       shadeAlpha = 0;
       shadeHinge = 1.25;
       shadeVisor = 0;
-      surprise?.classList.add('flight-moving');
       catchScale = 1.4;
       catchVelocity = -2;
       catchActive = true;
@@ -5279,7 +5258,6 @@ function createShaderProgram(gl, vertex, fragment) {
       shadeVisor = Number(turningOn);
       shadeHudX = shadeHudY = 0;
       restoreIcon();
-      surprise?.classList.toggle('flight-worn',turningOn);
       updateShades(now,true);
       bloom.classList.toggle('shades',turningOn);
       dispatchShades(turningOn ? 'start-on' : 'start-off');
@@ -5304,10 +5282,8 @@ function createShaderProgram(gl, vertex, fragment) {
       shadesAt = -Infinity;
       shadeAgeOffset = 0;
       if (turningOn) {
-        surprise?.classList.add('flight-away','flight-moving');
         setIconScale(0);
       } else {
-        surprise?.classList.add('flight-away','flight-moving');
         headSpring.tiltYVelocity = -.85;
         headSpring.offsetVelocity = .55;
         physicsActive = true;

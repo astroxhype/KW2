@@ -199,7 +199,19 @@ function createShaderProgram(gl, vertex, fragment) {
       };
       resize();
       addEventListener('resize', resize);
-      const drops = [], flakes = [], motes = [], banks = [];
+      const drops = [], flakes = [], motes = [], banks = [], splashes = [];
+      const bloomEl = document.querySelector('#bloom');
+      let silhouette = null, beam = null;
+      const measure = () => {
+        if (!bloomEl) return;
+        const r = bloomEl.getBoundingClientRect();
+        const skylineTop = innerHeight - H;
+        silhouette = {x:r.left+r.width*.5,y:r.top+r.height*.58-skylineTop,rx:r.width*.46,ry:r.height*.44};
+        beam = {x:r.left+r.width*.5,y:r.top+r.height*.38-skylineTop,rx:r.width*.85,ry:r.height*.9};
+      };
+      measure();
+      addEventListener('resize', measure);
+      setInterval(measure, 900);
       for (let i=0;i<4;i++) banks.push({x:Math.random(),y:.45+Math.random()*.5,r:.22+Math.random()*.2,v:.006+Math.random()*.012,phase:Math.random()*7});
       let last = performance.now();
       const loop = now => {
@@ -230,19 +242,57 @@ function createShaderProgram(gl, vertex, fragment) {
           const want = Math.floor(cond*230);
           while (drops.length<want) drops.push({x:Math.random()*W,y:Math.random()*H-H,v:520+Math.random()*300});
           while (drops.length>want) drops.pop();
-          cx.strokeStyle = 'rgba(165,200,235,.34)';
           cx.lineWidth = 1;
-          cx.beginPath();
           const slant = 8+wind*85;
+          cx.strokeStyle = 'rgba(165,200,235,.34)';
+          cx.beginPath();
+          const lit = [];
           for (const d of drops) {
             d.y += d.v*dt;
             d.x += slant*dt*.8;
+            if (silhouette) {
+              const nx = (d.x-silhouette.x)/silhouette.rx, ny = (d.y-silhouette.y)/silhouette.ry;
+              if (nx*nx+ny*ny < 1 && d.vy !== 0) {
+                // Impact: the drop dies on the shell as a splash of micro-drops.
+                for (let k=0;k<3;k++) splashes.push({x:d.x,y:d.y,vx:(Math.random()-.5)*90,vy:-30-Math.random()*80,life:.32+Math.random()*.14,t:0});
+                if (splashes.length>160) splashes.splice(0,splashes.length-160);
+                d.y = -20-Math.random()*40; d.x = Math.random()*W;
+                continue;
+              }
+            }
             if (d.y>H+30) { d.y = -20-Math.random()*40; d.x = Math.random()*W; }
             const len = 9+d.v*.02;
+            if (beam) {
+              const bx = (d.x-beam.x)/beam.rx, by = (d.y-beam.y)/beam.ry;
+              if (bx*bx+by*by < 1) { lit.push([d.x,d.y,slant,len]); continue; }
+            }
             cx.moveTo(d.x,d.y);
             cx.lineTo(d.x-slant*.11,d.y-len);
           }
           cx.stroke();
+          // Drops crossing the headlight beam flare up.
+          if (lit.length) {
+            cx.strokeStyle = 'rgba(205,232,255,.8)';
+            cx.beginPath();
+            for (const [x,y,sl,len] of lit) {
+              cx.moveTo(x,y);
+              cx.lineTo(x-sl*.11,y-len);
+            }
+            cx.stroke();
+          }
+          // Splash micro-drops bounce and die fast.
+          if (splashes.length) {
+            cx.fillStyle = 'rgba(200,228,252,.6)';
+            for (let i=splashes.length-1;i>=0;i--) {
+              const p = splashes[i];
+              p.t += dt;
+              if (p.t>p.life) { splashes.splice(i,1); continue; }
+              p.vy += 640*dt;
+              p.x += p.vx*dt;
+              p.y += p.vy*dt;
+              cx.fillRect(p.x,p.y,1.2,1.2);
+            }
+          }
         } else drops.length = 0;
         // snow flurries
         if (frost>.2) {
@@ -3341,6 +3391,8 @@ function createShaderProgram(gl, vertex, fragment) {
         vec3 viewDir = vec3(0.,0.,1.);
         float smudge2 = .5+.5*sin(local.x*17.+sin(local.y*13.)*1.7)*sin(local.y*19.+sin(local.x*11.));
         float rough = mix(.15,.48,smudge2);
+        float wet = weatherFx.x;
+        rough = mix(rough,.07,wet*.7);
         vec3 F0 = mix(vec3(.52,.58,.68),led,.06);
         vec3 keyDir = normalize(vec3(-.5,.72,.45));
         vec3 spec = ggx(N,viewDir,keyDir,rough,F0)*steel*.38
@@ -3348,6 +3400,20 @@ function createShaderProgram(gl, vertex, fragment) {
           + ggx(N,viewDir,normalize(vec3(.05,-.42,.75)),min(rough+.16,.9),F0)*led*.2;
         spec += ggx(N,viewDir,keyDir,max(rough*.3,.045),vec3(.04))*.38*vec3(.9,.95,1.);
         base = base*.94+spec;
+        if (wet>.005) {
+          // Water film amplifies the reflections; bead droplets crawl down
+          // the shell and glint when they face the key light.
+          base += spec*wet*.9;
+          vec2 dpos = vec2(local.x*34.,local.y*9.+vfx.y*.28);
+          vec2 cell = floor(dpos);
+          vec2 f = fract(dpos);
+          float h = fract(sin(dot(cell,vec2(127.1,311.7)))*43758.5453);
+          vec2 ctr = vec2(fract(h*7.13),fract(h*3.71))*.5+.25;
+          float bd = length((f-ctr)*vec2(1.,1.6));
+          float bead = smoothstep(.3,.06,bd)*step(.82,h)*wet;
+          base += vec3(.75,.86,1.)*bead*(.2+.8*max(dot(N,keyDir),0.))*.4;
+          base += vec3(.4,.5,.62)*bead*.2;
+        }
       }
       if (crest>0.) {
         // Split the strip light into a cool specular core and a tinted

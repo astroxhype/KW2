@@ -202,14 +202,24 @@ function createShaderProgram(gl, vertex, fragment) {
       const drops = [], flakes = [], motes = [], banks = [], splashes = [];
       const bloomEl = document.querySelector('#bloom');
       let silhouette = null, beam = null;
+      let colliders = [];
       const measure = () => {
         if (!bloomEl) return;
         const r = bloomEl.getBoundingClientRect();
         const skylineTop = innerHeight - H;
-        silhouette = {x:r.left+r.width*.5,y:r.top+r.height*.58-skylineTop,rx:r.width*.46,ry:r.height*.44};
         beam = {x:r.left+r.width*.5,y:r.top+r.height*.38-skylineTop,rx:r.width*.85,ry:r.height*.9};
+        colliders = [];
+        if (r.width<4) return;
+        const pos = [0,0];
+        for (const [ax,ay] of axes) {
+          projectMascotPoint(pos,ax*.77,ay*.77,.1);
+          colliders.push({x:pos[0],y:pos[1]-skylineTop,r:r.width*.155});
+        }
+        projectMascotPoint(pos,0,0,0);
+        colliders.push({x:pos[0],y:pos[1]-skylineTop,r:r.width*.34});
+        silhouette = colliders[0];
       };
-      measure();
+      setTimeout(measure, 800);
       addEventListener('resize', measure);
       setInterval(measure, 900);
       for (let i=0;i<4;i++) banks.push({x:Math.random(),y:.45+Math.random()*.5,r:.22+Math.random()*.2,v:.006+Math.random()*.012,phase:Math.random()*7});
@@ -250,16 +260,19 @@ function createShaderProgram(gl, vertex, fragment) {
           for (const d of drops) {
             d.y += d.v*dt;
             d.x += slant*dt*.8;
-            if (silhouette) {
-              const nx = (d.x-silhouette.x)/silhouette.rx, ny = (d.y-silhouette.y)/silhouette.ry;
-              if (nx*nx+ny*ny < 1 && d.vy !== 0) {
+            let hit = false;
+            for (const c of colliders) {
+              const dx = d.x-c.x, dy = d.y-c.y;
+              if (dx*dx+dy*dy < c.r*c.r) {
                 // Impact: the drop dies on the shell as a splash of micro-drops.
-                for (let k=0;k<3;k++) splashes.push({x:d.x,y:d.y,vx:(Math.random()-.5)*90,vy:-30-Math.random()*80,life:.32+Math.random()*.14,t:0});
-                if (splashes.length>160) splashes.splice(0,splashes.length-160);
+                for (let k=0;k<4;k++) splashes.push({x:d.x,y:d.y,vx:(Math.random()-.5)*110,vy:-40-Math.random()*95,life:.34+Math.random()*.16,t:0});
+                if (splashes.length>180) splashes.splice(0,splashes.length-180);
                 d.y = -20-Math.random()*40; d.x = Math.random()*W;
-                continue;
+                hit = true;
+                break;
               }
             }
+            if (hit) continue;
             if (d.y>H+30) { d.y = -20-Math.random()*40; d.x = Math.random()*W; }
             const len = 9+d.v*.02;
             if (beam) {

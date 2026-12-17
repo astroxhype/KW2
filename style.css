@@ -500,9 +500,9 @@ h1,.email a,#sound {white-space:nowrap}
   right: 0;
   bottom: 0;
   width: 100vw;
-  height: 55vh;
+  height: 100vh;
   z-index: 0;
   pointer-events: none;
-  -webkit-mask-image: linear-gradient(to bottom, transparent, black 38%);
-  mask-image: linear-gradient(to bottom, transparent, black 38%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, black 12%);
+  mask-image: linear-gradient(to bottom, transparent, black 12%);
 }

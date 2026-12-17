@@ -150,6 +150,307 @@ function createShaderProgram(gl, vertex, fragment) {
   ];
   for (let i=0; i<9; i++) lamps.set([1,104/255,27/255,0],i*4);
   let lastTap = -Infinity;
+  const weatherNow = new Float32Array(4);
+  const weatherTarget = {condense:0,frost:0,heat:0,wind:0};
+  let gustClock = 0;
+  let lastFog = -Infinity;
+  (async () => {
+    try {
+      let lat,lon;
+      try {
+        const pos = await new Promise((resolve,reject) => {
+          if (!navigator.geolocation) { reject(); return; }
+          navigator.geolocation.getCurrentPosition(resolve,reject,{timeout:5000,maximumAge:36e5});
+          setTimeout(reject,6000);
+        });
+        lat = pos.coords.latitude; lon = pos.coords.longitude;
+      } catch {
+        const ip = await (await fetch('https://ipapi.co/json/')).json();
+        lat = ip.latitude; lon = ip.longitude;
+      }
+      if (lat == null || lon == null) return;
+      const res = await (await fetch('https://api.open-meteo.com/v1/forecast?latitude='+lat+'&longitude='+lon+'&current=temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m')).json();
+      const c = res.current;
+      if (!c) return;
+      weatherTarget.condense = Math.min(1,(c.precipitation>0?.55:0)+Math.max(0,(c.relative_humidity_2m-62)/52)+((c.weather_code===45||c.weather_code===48)?.45:0));
+      weatherTarget.frost = Math.min(1,Math.max(0,(2.5-c.temperature_2m)/9));
+      weatherTarget.heat = Math.min(1,Math.max(0,(c.temperature_2m-24)/10));
+      weatherTarget.wind = Math.min(1,c.wind_speed_10m/45);
+    } catch {}
+  })();
+  window.kenWeather = (condense,frost,heat,wind) => {
+    weatherTarget.condense = condense;
+    weatherTarget.frost = frost;
+    weatherTarget.heat = heat;
+    weatherTarget.wind = wind;
+  };
+  const envShared = {beam:null};
+  // Volumetric-style fog: domain-warped fractal noise in a WebGL fragment
+  // shader with forward-scattering, so the fog visibly glows around the
+  // mascot's lights instead of reading as flat smoke.
+  let fogLight = null;
+  {
+    const cv = document.querySelector('#fogbank');
+    if (cv && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const gl2 = cv.getContext('webgl',{alpha:true,premultipliedAlpha:false,antialias:false});
+      if (gl2) {
+        const vs = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
+        const fs = `precision mediump float;
+          uniform vec2 res;uniform float time;uniform float fogAmt;uniform float windK;
+          uniform vec2 lightUv;uniform vec3 lightCol;uniform float lightI;
+          float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+          float noise(vec2 p){
+            vec2 i=floor(p),f=fract(p);
+            f=f*f*(3.-2.*f);
+            return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x),f.y);
+          }
+          float fbm(vec2 p){
+            float v=0.,a=.5;
+            for(int i=0;i<5;i++){v+=a*noise(p);p=p*2.03+vec2(19.7,7.3);a*=.52;}
+            return v;
+          }
+          void main(){
+            vec2 uv=gl_FragCoord.xy/res;
+            float aspect=res.x/res.y;
+            vec2 wind=vec2(time*(.014+windK*.1),time*.004);
+            vec2 q=vec2(fbm(uv*vec2(2.4*aspect,2.4)+wind),fbm(uv*vec2(2.4*aspect,2.4)+vec2(5.2,1.3)+wind*.7));
+            float d=fbm(uv*vec2(2.9*aspect,2.9)+q*.95+wind*.5);
+            float vertical=mix(1.,.12,uv.y*uv.y);
+            float density=smoothstep(.28,.92,d)*vertical*fogAmt;
+            vec2 lp=vec2(lightUv.x*aspect,lightUv.y);
+            vec2 ap=vec2(uv.x*aspect,uv.y);
+            float dist=length(ap-lp);
+            float scatter=lightI/(.35+dist*dist*7.);
+            float forward=pow(max(0.,1.-dist*.8),2.);
+            vec3 col=vec3(.62,.7,.8)*density;
+            col+=lightCol*density*scatter*forward*1.9;
+            float edge=smoothstep(0.,.14,uv.y);
+            gl_FragColor=vec4(col,density*.66*edge);
+          }`;
+        const compile=(type,src)=>{const sh=gl2.createShader(type);gl2.shaderSource(sh,src);gl2.compileShader(sh);return sh;};
+        const prog=gl2.createProgram();
+        gl2.attachShader(prog,compile(gl2.VERTEX_SHADER,vs));
+        gl2.attachShader(prog,compile(gl2.FRAGMENT_SHADER,fs));
+        gl2.linkProgram(prog);
+        if (gl2.getProgramParameter(prog,gl2.LINK_STATUS)) {
+          gl2.useProgram(prog);
+          const buf=gl2.createBuffer();
+          gl2.bindBuffer(gl2.ARRAY_BUFFER,buf);
+          gl2.bufferData(gl2.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl2.STATIC_DRAW);
+          const loc=gl2.getAttribLocation(prog,'p');
+          gl2.enableVertexAttribArray(loc);
+          gl2.vertexAttribPointer(loc,2,gl2.FLOAT,false,0,0);
+          gl2.enable(gl2.BLEND);
+          gl2.blendFunc(gl2.SRC_ALPHA,gl2.ONE_MINUS_SRC_ALPHA);
+          const u={};
+          for (const k of ['res','time','fogAmt','windK','lightUv','lightCol','lightI']) u[k]=gl2.getUniformLocation(prog,k);
+          const fit=()=>{const dpr=Math.min(devicePixelRatio||1,1.5);cv.width=cv.clientWidth*dpr;cv.height=cv.clientHeight*dpr;gl2.viewport(0,0,cv.width,cv.height);};
+          fit();
+          addEventListener('resize',fit);
+          fogLight = {u,gl:gl2,cv};
+          const frame = now => {
+            requestAnimationFrame(frame);
+            if (!cv.width) return;
+            const fogAmt = Math.min(1,weatherNow[0]*.75+weatherNow[1]*.3);
+            if (fogAmt<.02) { gl2.clearColor(0,0,0,0); gl2.clear(gl2.COLOR_BUFFER_BIT); return; }
+            gl2.uniform2f(u.res,cv.width,cv.height);
+            gl2.uniform1f(u.time,now/1000);
+            gl2.uniform1f(u.fogAmt,fogAmt);
+            gl2.uniform1f(u.windK,weatherNow[3]);
+            let lx=.78,ly=.22,li=0,lc=[.7,.8,1.];
+            if (envShared.beam && cv.height) {
+              const r=cv.getBoundingClientRect();
+              lx=(envShared.beam.x-r.left)/r.width;
+              ly=1-(envShared.beam.y-r.top)/r.height;
+              lc=[center[0],center[1],center[2]];
+              li=faceState.power||0;
+            }
+            gl2.uniform2f(u.lightUv,lx,ly);
+            gl2.uniform3f(u.lightCol,lc[0],lc[1],lc[2]);
+            gl2.uniform1f(u.lightI,Math.min(1,.25+li*.9));
+            gl2.drawArrays(gl2.TRIANGLES,0,3);
+          };
+          requestAnimationFrame(frame);
+        }
+      }
+    }
+  }
+
+  // Weather environment layer: rain, snow, fog banks and heat motes drift
+  // across the empty lower half of the page on a lightweight 2D canvas.
+  {
+    const cv = document.querySelector('#skyline');
+    if (cv && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const cx = cv.getContext('2d');
+      let W = 0, H = 0;
+      const resize = () => {
+        const dpr = Math.min(devicePixelRatio || 1, 2);
+        W = cv.clientWidth; H = cv.clientHeight;
+        cv.width = W*dpr; cv.height = H*dpr;
+        cx.setTransform(dpr,0,0,dpr,0,0);
+      };
+      resize();
+      addEventListener('resize', resize);
+      const flakes = [], motes = [], banks = [];
+      // Lightning: midpoint-displacement bolts with branches, flicker and a
+      // scene-wide flash. Stored as a live bolt with a short lifetime.
+      let bolt = null, boltAt = -Infinity, nextBolt = 4000+Math.random()*5000;
+      const flashEl = document.createElement('div');
+      flashEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2;opacity:0;background:radial-gradient(ellipse at 50% 0%,#cfe4ffcc,#8fb4e866 45%,transparent 75%)';
+      document.body.append(flashEl);
+      const makeBolt = (x0) => {
+        const pts = [];
+        const gen = (x1,y1,x2,y2,disp,depth) => {
+          if (depth<=0) { pts.push([x2,y2]); return; }
+          const mx = (x1+x2)/2+(Math.random()-.5)*disp;
+          const my = (y1+y2)/2;
+          gen(x1,y1,mx,my,disp*.55,depth-1);
+          gen(mx,my,x2,y2,disp*.55,depth-1);
+        };
+        gen(x0,-10,x0+(Math.random()-.5)*120,H*.62,90,7);
+        const branches = [];
+        const nb = 1+Math.floor(Math.random()*3);
+        for (let b=0;b<nb;b++) {
+          const idx = 20+Math.floor(Math.random()*(pts.length-40));
+          const [bx,by] = pts[Math.max(0,Math.min(pts.length-1,idx))];
+          const bp = [];
+          const gen2 = (x1,y1,x2,y2,disp,depth) => {
+            if (depth<=0) { bp.push([x2,y2]); return; }
+            const mx = (x1+x2)/2+(Math.random()-.5)*disp;
+            const my = (y1+y2)/2;
+            gen2(x1,y1,mx,my,disp*.55,depth-1);
+            gen2(mx,my,x2,y2,disp*.55,depth-1);
+          };
+          gen2(bx,by,bx+(Math.random()<.5?-1:1)*(60+Math.random()*90),by+90+Math.random()*120,50,5);
+          branches.push(bp);
+        }
+        return {pts,branches};
+      };
+      window.kenStrike = () => {
+        boltAt = performance.now();
+        bolt = makeBolt(W*(.2+Math.random()*.6));
+      };
+      const bloomEl = document.querySelector('#bloom');
+      const setBeam = v => { envShared.beam = v; };
+      const measure = () => {
+        if (!bloomEl) return;
+        const r = bloomEl.getBoundingClientRect();
+        const skylineTop = innerHeight - H;
+        setBeam({x:r.left+r.width*.5,y:r.top+r.height*.38-skylineTop,rx:r.width*.85,ry:r.height*.9});
+        if (r.width<4) return;
+      };
+      setTimeout(measure, 800);
+      addEventListener('resize', measure);
+      setInterval(measure, 900);
+      for (let i=0;i<4;i++) banks.push({x:Math.random(),y:.45+Math.random()*.5,r:.22+Math.random()*.2,v:.006+Math.random()*.012,phase:Math.random()*7});
+      let last = performance.now();
+      const loop = now => {
+        requestAnimationFrame(loop);
+        const dt = Math.min(60,now-last)/1000;
+        last = now;
+        if (!W) return;
+        const cond = weatherNow[0], frost = weatherNow[1], heat = weatherNow[2], wind = weatherNow[3];
+        cx.clearRect(0,0,W,H);
+        // fog banks: broad soft masses sliding horizontally with the wind
+        const foggy = Math.max(cond*.55,frost*.3);
+        if (foggy>.04) {
+          for (const b of banks) {
+            b.x += dt*b.v*(.25+wind*2.4);
+            if (b.x-b.r>1.15) b.x = -b.r*1.1;
+            const wob = Math.sin(now*.0004+b.phase)*.04;
+            const gx = b.x*W, gy = (b.y+wob)*H, gr = b.r*W*.5;
+            const g = cx.createRadialGradient(gx,gy,0,gx,gy,gr);
+            const a = foggy*.16;
+            g.addColorStop(0,'rgba(180,205,228,'+a+')');
+            g.addColorStop(1,'rgba(180,205,228,0)');
+            cx.fillStyle = g;
+            cx.fillRect(0,0,W,H);
+          }
+        }
+        // lightning: strikes when the storm is strong, flash lights the scene
+        const storminess = Math.min(1,cond*.55+wind*.7);
+        if (now-boltAt>nextBolt) {
+          if (storminess>.55 && !document.hidden) {
+            boltAt = now;
+            nextBolt = 2600+Math.random()*8000/storminess;
+            bolt = makeBolt(W*(.15+Math.random()*.7));
+          } else {
+            boltAt = now;
+            nextBolt = 2500;
+          }
+        }
+        const boltAge = now-boltAt;
+        if (bolt && boltAge<420) {
+          // flicker: bright strokes pulsing over the bolt's short life
+          const flick = (boltAge<90 || (boltAge>140 && boltAge<220) || boltAge>280&&boltAge<330) ? 1 : .18;
+          const fade = 1-boltAge/420;
+          cx.save();
+          cx.globalCompositeOperation = 'lighter';
+          cx.lineJoin = 'round';
+          for (const [w,a] of [[9,.16],[4,.45],[2,1]]) {
+            cx.strokeStyle = 'rgba(214,231,255,'+(a*flick*fade)+')';
+            cx.lineWidth = w;
+            cx.beginPath();
+            cx.moveTo(bolt.pts[0][0],bolt.pts[0][1]);
+            for (const [px,py] of bolt.pts) cx.lineTo(px,py);
+            cx.stroke();
+            for (const bp of bolt.branches) {
+              cx.beginPath();
+              cx.moveTo(bp[0][0],bp[0][1]);
+              for (const [px,py] of bp) cx.lineTo(px,py);
+              cx.stroke();
+            }
+          }
+          cx.restore();
+          flashEl.style.opacity = (.68*flick*fade).toFixed(3);
+        } else if (flashEl.style.opacity!=='0') {
+          flashEl.style.opacity = '0';
+          bolt = null;
+        }
+
+        // snow flurries
+        if (frost>.2) {
+          const want = Math.floor(frost*150);
+          while (flakes.length<want) flakes.push({x:Math.random()*W,y:Math.random()*H-H,v:32+Math.random()*45,r:.8+Math.random()*1.7,ph:Math.random()*7});
+          while (flakes.length>want) flakes.pop();
+          cx.fillStyle = 'rgba(225,238,252,.7)';
+          for (const f of flakes) {
+            f.y += f.v*dt;
+            f.x += (Math.sin(now*.001+f.ph)*14+wind*70)*dt;
+            if (f.y>H+8) { f.y = -8; f.x = Math.random()*W; }
+            cx.beginPath();
+            cx.arc(f.x,f.y,f.r,0,6.283);
+            cx.fill();
+          }
+        } else flakes.length = 0;
+        // hot weather: rising dust and pollen motes
+        if (heat>.25) {
+          const want = Math.floor(heat*90);
+          while (motes.length<want) motes.push({x:Math.random()*W,y:H*Math.random(),v:11+Math.random()*22,ph:Math.random()*7,r:.7+Math.random()*1.4});
+          while (motes.length>want) motes.pop();
+          cx.fillStyle = 'rgba(255,208,140,.4)';
+          for (const m of motes) {
+            m.y -= m.v*dt;
+            m.x += Math.sin(now*.0008+m.ph)*18*dt + wind*55*dt;
+            if (m.y<-8) { m.y = H+8; m.x = Math.random()*W; }
+            cx.beginPath();
+            cx.arc(m.x,m.y,m.r,0,6.283);
+            cx.fill();
+          }
+        } else motes.length = 0;
+      };
+      requestAnimationFrame(loop);
+    }
+  }
+
+  {
+    const presets = {rain:[.85,0,.1,.35],storm:[1,0,.15,.8],snow:[.5,.9,0,.3],freezing:[.2,1,0,.15],hot:[.1,0,1,.2],humid:[.8,0,.6,.1],windy:[.05,0,.3,.9]};
+    const pick = new URLSearchParams(location.search).get('weather');
+    if (pick && presets[pick]) {
+      window.kenWeather(...presets[pick]);
+      weatherNow.set(presets[pick]);
+    }
+  }
   const pointer = {x: 0, y: 0, time: -Infinity};
   const pose = {
     x: 0, y: 0, eyeX: 0, eyeY: 0, press: 0, yaw: 0, pitch: 0,
@@ -417,9 +718,13 @@ function createShaderProgram(gl, vertex, fragment) {
     if(reduce.matches){thermal=0;return;}
     // Mechanical work, taps and sustained interaction soak heat into the
     // shell. It builds on a fast curve and dissipates on a much slower one.
+    weatherNow[0]+=(weatherTarget.condense-weatherNow[0])*(1-Math.exp(-dt/20000));
+    weatherNow[1]+=(weatherTarget.frost-weatherNow[1])*(1-Math.exp(-dt/20000));
+    weatherNow[2]+=(weatherTarget.heat-weatherNow[2])*(1-Math.exp(-dt/20000));
+    weatherNow[3]+=(weatherTarget.wind-weatherNow[3])*(1-Math.exp(-dt/20000));
     const exertion=Math.min(1,mechanics[0]*.48+(held?.5:0)+
       beat(now-Math.max(lastTap,impactTime),0,125,300,840)*.6+
-      (now-lastInput<2600?.14:0)+beat(bootAge,.87,1.19,1.99,2.57)*.3);
+      (now-lastInput<2600?.14:0)+beat(bootAge,.87,1.19,1.99,2.57)*.3+weatherNow[2]*.22);
     thermal+=(exertion-thermal)*(1-Math.exp(-dt/(exertion>thermal?2600:8000)));
     if(thermal>.4 && now-ventAt>7500 && !hero){
       ventAt=now;
@@ -431,7 +736,7 @@ function createShaderProgram(gl, vertex, fragment) {
       for(const {i} of order.slice(0,2)){
         const pos=[0,0];
         projectMascotPoint(pos,axes[i][0]*.77,axes[i][1]*.77,.12);
-        for(let j=0;j<3;j++){
+        for(let j=0;j<(weatherNow[1]>.35?5:3);j++){
           const fog=document.createElement('i');
           fog.className='cooling-mist';
           fog.setAttribute('aria-hidden','true');
@@ -442,6 +747,27 @@ function createShaderProgram(gl, vertex, fragment) {
           bloom.append(fog);
           setTimeout(()=>fog.remove(),1750);
         }
+      }
+    }
+    if(weatherNow[0]>.3 && !hero && now-lastFog>Math.max(900,2600-1900*weatherNow[0])){
+      lastFog=now;
+      const rect=bloom.getBoundingClientRect();
+      const fog=document.createElement('i');
+      fog.className='cooling-mist ambient';
+      fog.setAttribute('aria-hidden','true');
+      fog.style.left=(rect.width*(.2+Math.random()*.6))+'px';
+      fog.style.top=(rect.height*(.35+Math.random()*.5))+'px';
+      fog.style.setProperty('--drift',(Math.random()-.5)*rect.width*.3+'px');
+      bloom.append(fog);
+      setTimeout(()=>fog.remove(),1750);
+    }
+    if(weatherNow[3]>.05 && !hero){
+      gustClock-=dt;
+      if(gustClock<=0){
+        gustClock=1500+Math.random()*4200/(weatherNow[3]+.1);
+        headSpring.offsetVelocity+=(Math.random()-.5)*weatherNow[3]*.42;
+        headSpring.tiltXVelocity+=(Math.random()-.5)*weatherNow[3]*.34;
+        headSpring.tiltZVelocity+=(Math.random()-.5)*weatherNow[3]*.26;
       }
     }
   }
@@ -1640,18 +1966,15 @@ function createShaderProgram(gl, vertex, fragment) {
 
   function startExpression(t) {
     const choice = Math.random();
-    expressionType = choice < .2 ? 1 : choice < .4 ? 2 : choice < .6 ? 3 :
-      choice < .76 ? 4 : choice < .88 ? 5 : 6;
+    expressionType = choice < .25 ? 1 : choice < .5 ? 2 : choice < .75 ? 3 : 4;
     expressionAt = t;
     expressionEnd = t+(expressionType === 1 ? 1.2 : expressionType === 2 ? 1.4 :
-      expressionType === 3 ? .7 : expressionType === 4 ? 1.5 :
-      expressionType === 5 ? 2.2 : 1.7);
+      expressionType === 3 ? .7 : 1.5);
     expressionSide = Math.random() < .5 ? -1 : 1;
     nextExpressionAt = t+6+Math.random()*6;
   }
 
-  // Expressions 4-6 layer animated gaze and LED glyphs onto the base pose:
-  // exasperated eye-roll, dizzy hypnotic spirals, and pulsing heart eyes.
+  // Expression 4 layers an exasperated eye-roll onto the base pose.
   window.kenExpress = type => {
     const tNow = elapsed;
     expressionType = type;
@@ -1670,16 +1993,6 @@ function createShaderProgram(gl, vertex, fragment) {
       const spin = u*Math.PI*4*(expressionSide < 0 ? -1 : 1);
       faceState.gaze[0] += Math.sin(spin)*.52*env;
       faceState.gaze[1] += (.32+Math.cos(spin)*.3)*env;
-    } else if (expressionType === 5) {
-      expressionLED[0] = 1.5;
-      expressionLED[1] = env;
-      expressionLED[2] = t-expressionAt;
-      faceState.gaze[0] += Math.sin((t-expressionAt)*3.1)*.16*env;
-    } else {
-      expressionLED[0] = 6;
-      expressionLED[1] = env;
-      expressionLED[2] = t-expressionAt;
-      faceState.gaze[1] -= .12*env;
     }
   }
 
@@ -2681,7 +2994,7 @@ function createShaderProgram(gl, vertex, fragment) {
     uniform float shadow;
     uniform float visor;
     uniform vec2 hud;
-    uniform vec4 vfx,studio,optics,storm,eclipse,mechanics;
+    uniform vec4 vfx,studio,optics,storm,eclipse,mechanics,weatherFx;
     out vec4 color;
 
     // Rectangular studio lights reflected in the clear coat.
@@ -2960,7 +3273,16 @@ function createShaderProgram(gl, vertex, fragment) {
       base = mix(base,vec3(.047,.043,.034),recess*.13);
       base += vec3(.15,.17,.2)*groove*drive.x;
       float spill = .25*(1.-smoothstep(.0,.105,dist));
-      return base+lamp.w*((led+vec3(.27))*strip+led*spill);
+      vec3 lit = base+lamp.w*((led+vec3(.27))*strip+led*spill);
+      // Weather film: humid air mists the casing and leaves droplets,
+      // freezing air grows crystals that collect in the seams.
+      float mist = weatherFx.x*smoothstep(.25,.9,.5+.5*sin(local.x*23.+sin(local.y*17.))*sin(local.y*29.+sin(local.x*13.)));
+      lit = mix(lit,vec3(.55,.6,.66),mist*.42);
+      float edgeFrost = weatherFx.y*(1.-smoothstep(.0,.12,dist));
+      lit += vec3(.6,.72,1.)*edgeFrost*.34;
+      float crystal = weatherFx.y*smoothstep(.55,.95,sin(local.x*61.+local.z*37.)*sin(local.y*53.-local.z*29.));
+      lit += vec3(.62,.75,1.)*crystal*.26;
+      return lit;
     }
 
     // Cook-Torrance specular with GGX distribution, Smith visibility and
@@ -3167,6 +3489,7 @@ function createShaderProgram(gl, vertex, fragment) {
         vec3 viewDir = vec3(0.,0.,1.);
         float smudge2 = .5+.5*sin(local.x*17.+sin(local.y*13.)*1.7)*sin(local.y*19.+sin(local.x*11.));
         float rough = mix(.15,.48,smudge2);
+
         vec3 F0 = mix(vec3(.52,.58,.68),led,.06);
         vec3 keyDir = normalize(vec3(-.5,.72,.45));
         vec3 spec = ggx(N,viewDir,keyDir,rough,F0)*steel*.38
@@ -3174,6 +3497,7 @@ function createShaderProgram(gl, vertex, fragment) {
           + ggx(N,viewDir,normalize(vec3(.05,-.42,.75)),min(rough+.16,.9),F0)*led*.2;
         spec += ggx(N,viewDir,keyDir,max(rough*.3,.045),vec3(.04))*.38*vec3(.9,.95,1.);
         base = base*.94+spec;
+
       }
       if (crest>0.) {
         // Split the strip light into a cool specular core and a tinted
@@ -3826,7 +4150,7 @@ function createShaderProgram(gl, vertex, fragment) {
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
     const locations = {};
-    for (const key of ['rotation','offset','gaze','lids','residual','lensMotor','facetDrive','charge','focus','scan','power','pigment','layer','wear','glint','shadow','hinge','visor','hud','vfx','mechanics','studio','optics','storm','eclipse','eyeFx']) {
+    for (const key of ['rotation','offset','gaze','lids','residual','lensMotor','facetDrive','charge','focus','scan','power','pigment','layer','wear','glint','shadow','hinge','visor','hud','vfx','mechanics','studio','optics','storm','eclipse','eyeFx','weatherFx']) {
       locations[key] = gl.getUniformLocation(program,key);
     }
     locations.palms = gl.getUniformLocation(program,'palms[0]');
@@ -4153,6 +4477,7 @@ function createShaderProgram(gl, vertex, fragment) {
       gl.uniform2fv(u.offset,faceState.offset);
       gl.uniform2fv(u.collars,collars);
       gl.uniform4fv(u.actuators,actuators);
+      gl.uniform4fv(u.weatherFx,weatherNow);
       gl.uniform1i(u.liquid,liquid);
       if (liquid && uploadedWaveRevision!==waveRevision) {
         gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,grid,grid,gl.RGBA,gl.UNSIGNED_BYTE,flow);
@@ -5190,7 +5515,7 @@ function createShaderProgram(gl, vertex, fragment) {
 
   function startRenderer() {
     try {
-      gl = canvas.getContext('webgl2',{alpha:true,antialias:false,powerPreference:'high-performance'});
+      gl = canvas.getContext('webgl2',{alpha:true,antialias:false,powerPreference:'high-performance',preserveDrawingBuffer:true});
       if (gl && !gl.isContextLost()) {
         paint = renderer();
         canvas.hidden = false;

@@ -115,6 +115,8 @@ function createShaderProgram(gl, vertex, fragment) {
   ];
   let modeIndex = 0;
   let doze = 0;
+  let spillGlow = 0;
+  const eyeSpill = document.querySelector('#eye-spill');
   const soundButton = document.querySelector('#sound');
   let lightingTime = 0;
   let impactTime = -Infinity;
@@ -1323,7 +1325,7 @@ function createShaderProgram(gl, vertex, fragment) {
     nap=null;
 
   }
-  const napDelay=90000;
+  const napDelay=30000;
   let napsTaken=0;
   function sleepPlan(now,idle){
     napArms.fill(0);
@@ -1793,6 +1795,15 @@ function createShaderProgram(gl, vertex, fragment) {
     const breathing = still ? 0 : Math.sin(t*1.64)*(1-sleepBlend);
     const mood = .11*reaction+.15*flick-.18*squint-.09*skeptic+.08*expressionProgress;
     faceState.power = power*(1+.034*breathing+mood*(1-sleepBlend));
+
+    if (eyeSpill) {
+      const lidOpen = Math.max(0,Math.min(faceState.lids[0],faceState.lids[1]));
+      const spillTarget = hero || reduce.matches ? 0 :
+        Math.max(0,faceState.power-.25)*lidOpen*.62*(1-.55*sleepBlend);
+      spillGlow += (spillTarget-spillGlow)*(still?1:1-Math.exp(-dt/140));
+      eyeSpill.style.opacity = spillGlow.toFixed(3);
+      eyeSpill.classList.toggle('sleeping',doze>.4);
+    }
 
     const settle = beat(tap,.33,.52,.55,.89);
     const roll = .15+.038*Math.sin(t*.98)+.13*pose.x+.14*pulse-.035*settle+
@@ -2697,10 +2708,14 @@ function createShaderProgram(gl, vertex, fragment) {
       vec3 ink=mix(pigment,vec3(.08,1.,.44),glyph*step(2.5,expressionLED.x)*(1.-step(3.5,expressionLED.x)));
       core=mix(core,ink,glyph*.83);
       float lit = 1.-smoothstep(-pixel,pixel,lens);
-      float microX = .5+.5*sin(slot.x*610.+sin(slot.y*43.)*.7);
-      float microY = .5+.5*sin(slot.y*760.-vfx.y*1.9);
-      float matrix = mix(.8+.2*microX*microY,1.,glyph*.72);
-      float scanTexture = .955+.045*sin(slot.y*930.-vfx.y*7.);
+      float microX = smoothstep(.28,.72,.5+.5*sin(slot.x*610.+sin(slot.y*43.)*.7));
+      float microY = smoothstep(.28,.72,.5+.5*sin(slot.y*760.-vfx.y*1.9));
+      float matrix = mix(.42+.58*microX*microY,1.,glyph*.72);
+      vec2 ledCell = floor(slot*vec2(305.,382.));
+      float dead = step(.992,fract(ledCell.x*12.9898+ledCell.y*78.233));
+      matrix *= 1.-.92*dead*(1.-glyph);
+      matrix *= 1.-.3*smoothstep(.93,1.,sin(vfx.y*1.37)*sin(vfx.y*5.93));
+      float scanTexture = .9+.1*sin(slot.y*930.-vfx.y*7.);
       float lensEdge = exp(-abs(lens)*95.);
       metal += vec3(.55,.75,1.)*lensEdge*energy*.075;
       metal += ink*glow*energy*(throughLens ? .14+.12*drive.x : .29);

@@ -167,6 +167,23 @@ section h2 {
   transition: stroke-dashoffset .5s ease;
 }
 [hidden] { display: none !important; }
+#eye-spill {
+  position: fixed;
+  right: calc(var(--size) * -.18);
+  bottom: calc(var(--size) * -.12);
+  width: calc(var(--size) * 1.55);
+  height: calc(var(--size) * 1.15);
+  pointer-events: none;
+  opacity: 0;
+  z-index: 0;
+  mix-blend-mode: screen;
+  background: radial-gradient(ellipse 46% 38% at 60% 52%, rgba(191,226,255,.6), rgba(116,168,255,.17) 46%, transparent 72%);
+  filter: blur(7px);
+  transition: background 1.2s;
+}
+#eye-spill.sleeping {
+  background: radial-gradient(ellipse 46% 38% at 60% 52%, rgba(178,149,255,.5), rgba(110,80,220,.15) 46%, transparent 72%);
+}
 #bloom {
   width: var(--size);
   height: calc(var(--size) * .72);

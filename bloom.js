@@ -793,7 +793,7 @@ function createShaderProgram(gl, vertex, fragment) {
       const k = 4*i;
       flareEyes[k] = .5*(1+faceState.offset[0])+scale*(r[0]*x+r[3]*y+r[6]*z);
       flareEyes[k+1] = .5*(1+faceState.offset[1])+scale*(r[1]*x+r[4]*y+r[7]*z);
-      const alignment = .12+.88*bell(r[2]-sign*.145,.23)*bell(r[5]+.11,.32);
+      const alignment = bell(r[2]-sign*.105,.084)*bell(r[5]+.042,.145);
       const visible = ramp(r[8],.71,.94)*ramp(1-shutter[i],.33,.93)*(1-.82*shadeVisor);
       flareEyes[k+2] = reduce.matches ? 0 : alignment*visible*Math.min(1.3,faceState.power);
       flareEyes[k+3] = sign*(.21+.14*faceState.charge)+r[1]-.46*r[5];
@@ -2989,6 +2989,7 @@ function createShaderProgram(gl, vertex, fragment) {
     uniform vec2 lids, residual;
     uniform vec3 lensMotor;
     uniform vec2 facetDrive;
+    uniform float ignition;
     uniform vec4 expressionLED;
     uniform vec4 eyeFx;
     uniform float sleepShade;
@@ -3070,8 +3071,8 @@ function createShaderProgram(gl, vertex, fragment) {
       float housingD = length(max(cut,0.))+min(max(cut.x,cut.y),0.)-.018;
       float edge = 1.-smoothstep(.0,.011,abs(housingD));
       if (showHousing) {
-        metal += vec3(.27,.28,.31)*edge*smoothstep(.01,.044,-q.y)*mix(.06,1.,smoothstep(.01,.75,opening));
-        metal = mix(metal,vec3(.012,.014,.019),1.-smoothstep(-pixel,pixel,housingD));
+        metal += vec3(.065,.073,.086)*edge*smoothstep(.01,.044,-q.y)*mix(.06,1.,smoothstep(.01,.75,opening));
+        metal = mix(metal,vec3(.004,.005,.007),1.-smoothstep(-pixel,pixel,housingD));
       }
       vec2 slot = q - vec2(side*.029*gaze.x,.016*gaze.y)*(throughLens ? .5 : 1.);
       float coverGlint = 0.;
@@ -3080,7 +3081,7 @@ function createShaderProgram(gl, vertex, fragment) {
         vec3 surfaceNormal = normalize(vec3(q*vec2(2.32,9.07),1.));
         vec3 viewDir = vec3(rotation[0].z*side,rotation[1].z,rotation[2].z);
         vec3 reflected = reflect(-viewDir,surfaceNormal);
-        slot += .012*refract(-viewDir,surfaceNormal,1./1.49).xy;
+        slot += .018*refract(-viewDir,surfaceNormal,1./1.49).xy;
         float fresnel = .039+.961*pow(1.-clamp(dot(viewDir,surfaceNormal),0.,1.),5.);
         float windowLight = bell(reflected.y+.26*reflected.x-.39,.085)*bell(reflected.x,.64);
         float streak = bell(reflected.x-.46*cos(vfx.y*.36),.046)*bell(reflected.y-.18,.36);
@@ -3090,7 +3091,7 @@ function createShaderProgram(gl, vertex, fragment) {
         vec2 innerUV = q + .043*viewDir.xy;
         float ridge = innerUV.y-.032+1.24*innerUV.x*innerUV.x;
         float glimmer = bell(innerUV.x+.32*innerUV.y,.065);
-        coverGlint += glimmer*(.18*bell(ridge,.0038)+.085*bell(ridge+.068,.006))*smoothstep(.0,.009,-housingD);
+        coverGlint += glimmer*(.25*bell(ridge,.0025)+.074*bell(ridge+.068,.003))*smoothstep(.0,.009,-housingD);
       }
       float rippleGlow = 0.;
       if (liquid && eyeFx.z > .001) {
@@ -3124,8 +3125,33 @@ function createShaderProgram(gl, vertex, fragment) {
       }
       float energy = transmission*smoothstep(.01,.46,opening)*(.92+.65*charge);
       energy *= power*(1.+.38*heartbeat+.24*rippleGlow);
-      float glow = exp(-max(lens,0.)*29.)*power*(1.+.58*heartbeat+.28*rippleGlow);
-      vec3 core = mix(pigment,vec3(1.),.37-.14*drive.x+.39*charge+.15*focus);
+      // Eight independently powered reflector pockets behind a single diffuser.
+      if(!throughLens && glyph<.01 && housingD<.11){
+        float along=clamp(.5+.5*slot.x/halfSize.x,0.,.9999);
+        float cells=along*8.;
+        float indexLED=floor(cells);
+        float sequence=facetDrive.y<0.?7.-indexLED:indexLED;
+        if(openingID==1 || openingID==7)sequence=abs(indexLED-3.5)*2.-1.;
+        if(openingID==3 || openingID==10)sequence=8.-abs(indexLED-3.5)*2.;
+        float startLED=.125+.071*sequence;
+        float live=smoothstep(startLED,startLED+.105,ignition);
+        float merge=smoothstep(.65,1.14,ignition);
+        float groove=abs(fract(cells)-.5);
+        float pocket=1.-smoothstep(.33,.49,groove);
+        float textureGain=1.-smoothstep(.001,.004,pixel);
+        float intensity=live*mix(.09+.91*pocket,1.,merge);
+        float yGuide=slot.y/halfSize.y;
+        float guideLip=bell(lens-.006,max(pixel,.0018));
+        float returnWall=bell(lens-.012,.004)*(.35+.65*pocket);
+        float backLight=bell(yGuide+.67,.23)*smoothstep(.05,.8,-yGuide);
+        float trim=smoothstep(.0,.006,-housingD)*smoothstep(.02,.33,opening);
+        metal+=trim*(vec3(.15,.17,.19)*guideLip*(.4+.6*backLight)+
+          returnWall*(vec3(.045,.053,.069)+pigment*.24*intensity*backLight));
+        energy*=mix(1.,intensity,1.-smoothstep(.004,.032,lens));
+        energy*=1.-(1.-smoothstep(-pixel,pixel,lens))*(.19+.22*smoothstep(.38,1.,abs(yGuide))+.095*textureGain*groove);
+      }
+      float glow = exp(-max(lens,0.)*57.)*power*(1.+.58*heartbeat+.28*rippleGlow);
+      vec3 core = mix(pigment,vec3(1.),.21-.09*drive.x+.24*charge+.11*focus);
       core = mix(core,vec3(1.),.14*heartbeat);
       float delta = (slot.x/.074 - scan*side)*6.;
       float band = exp(-delta*delta);
@@ -3134,8 +3160,8 @@ function createShaderProgram(gl, vertex, fragment) {
       float lit = 1.-smoothstep(-pixel,pixel,lens);
       float microX = .5+.5*sin(slot.x*610.+sin(slot.y*43.)*.7);
       float microY = .5+.5*sin(slot.y*760.-vfx.y*1.9);
-      float matrix = mix(.8+.2*microX*microY,1.,glyph*.72);
-      float scanTexture = .955+.045*sin(slot.y*930.-vfx.y*7.);
+      float matrix = mix(.962+.038*microX*microY,1.,glyph*.72);
+      float scanTexture = .989+.011*sin(slot.y*930.);
       // Two reflected lines narrow along the length of the slanted guide.
       if(lensMotor.x>.001 && !throughLens && housingD<.008 && glyph<.01){
         float crossY=slot.y/halfSize.y;
@@ -3147,14 +3173,14 @@ function createShaderProgram(gl, vertex, fragment) {
         float pupilWeight=lensMotor.x*energy;
         float cut=1.-smoothstep(.70,1.,abs(across));
         core=mix(core,ink,.48*lensMotor.x);
-        metal+=pupilWeight*lit*(.42+.52*lensMotor.z)*caustics*mix(ink,vec3(1.),.7)*(.58+.42*cut);
-        energy*=1.-lensMotor.x*(.34+.19*abs(clamp(crossY,-1.,1.)))*lit;
+        metal+=pupilWeight*lit*(.25+.29*lensMotor.z)*caustics*mix(ink,vec3(1.),.7)*(.58+.42*cut);
+        energy*=1.-lensMotor.x*( .09+.07*abs(clamp(crossY,-1.,1.)))*lit;
       }
       float lensEdge = exp(-abs(lens)*95.);
       metal += vec3(.55,.75,1.)*lensEdge*energy*.075;
-      metal += ink*glow*energy*(throughLens ? .14+.12*drive.x : .29);
+      metal += ink*glow*energy*(throughLens ? .14+.12*drive.x : .065);
       metal += core*energy*lit*matrix*scanTexture*(throughLens ? .82+.17*drive.x : 1.);
-      metal += vec3(1.)*band*(throughLens ? 0. : .6)*energy*lit;
+      metal += vec3(1.)*band*(throughLens ? 0. : .16)*energy*lit;
       if (eyeFx.w > -.5) {
         float progress = clamp(eyeFx.w,0.,1.);
         float envelope = smoothstep(0.,.08,progress)*(1.-smoothstep(.82,1.,progress));
@@ -3178,11 +3204,11 @@ function createShaderProgram(gl, vertex, fragment) {
       float lower = smoothstep(.012,.061,-q.y);
       float bounce = exp(-abs(housingD-.004)*128.)*(.12+.63*lower);
       float glass = exp(-abs(slot.y-.018)*260.)*lit;
-      float spill = .16*falloff+.12*exp(-outside*94.)+.34*bounce;
+      float spill = .036*falloff+.062*exp(-outside*120.)+.29*bounce*smoothstep(.006,.026,-q.y);
       float reflector = bell(lens-.009,.005)*smoothstep(-.01,.034,-slot.y);
-      metal += vec3(coverGlint*mix(.82,1.,shellReveal)*smoothstep(.02,.55,opening))+core*energy*.23*reflector;
+      metal += vec3(coverGlint*mix(.82,1.,shellReveal)*smoothstep(.02,.55,opening))+core*energy*.11*reflector;
       float outputGain = energy*(1.-glyph)*(throughLens ? .28 : 1.);
-      metal += outputGain*(ink*spill+core*(.19*glass+.15*bounce));
+      metal += outputGain*(ink*spill+core*(.11*glass+.09*bounce));
 
       // Twin linear reflections travel along the slanted light guide.
       if(lensMotor.x>.001 && !throughLens && housingD<0. && glyph<.01 && opening>.02){
@@ -3201,8 +3227,8 @@ function createShaderProgram(gl, vertex, fragment) {
         float weight=lensMotor.x*energy*smoothstep(0.,.005,-housingD);
         vec3 silver=mix(ink,vec3(1.),.74);
         metal*=1.-.22*min(weight,1.)*lit*smoothstep(.22,.94,abs(v));
-        metal+=weight*(silver*(upper*(.16+.81*lead)+lowerRail*(.12+.64*echo)+.35*sheen)
-          +ink*.38*bell(lens-.003,railWidth)*lead
+        metal+=weight*(silver*(upper*(.10+.41*lead)+lowerRail*(.08+.33*echo)+.16*sheen)
+          +ink*.15*bell(lens-.003,railWidth)*lead
           +silver*seam*(.06+.35*facetDrive.x*lensMotor.z));
       }
 
@@ -4155,7 +4181,7 @@ function createShaderProgram(gl, vertex, fragment) {
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
     const locations = {};
-    for (const key of ['rotation','offset','gaze','lids','residual','lensMotor','facetDrive','charge','focus','scan','power','pigment','layer','wear','glint','shadow','hinge','visor','hud','vfx','mechanics','studio','optics','storm','eclipse','eyeFx']) {
+    for (const key of ['rotation','offset','gaze','lids','residual','lensMotor','facetDrive','ignition','charge','focus','scan','power','pigment','layer','wear','glint','shadow','hinge','visor','hud','vfx','mechanics','studio','optics','storm','eclipse','eyeFx']) {
       locations[key] = gl.getUniformLocation(program,key);
     }
     locations.palms = gl.getUniformLocation(program,'palms[0]');
@@ -4310,7 +4336,7 @@ function createShaderProgram(gl, vertex, fragment) {
           float streak = exp(-line*510.-abs(p.x)*14.);
           vec2 ghost = p+(.5+emitter.w)*(emitter.xy-.5);
           float halo = exp(-abs(length(ghost)-.039)*244.);
-          return emitter.z*(streak*mix(tint,vec3(1.),.56)*.68+halo*vec3(.034,.058,.083));
+          return emitter.z*(streak*mix(tint,vec3(1.),.56)*.18+halo*vec3(.004,.006,.008));
         }
         uniform vec2 focus;
         void main() {
@@ -4434,7 +4460,7 @@ function createShaderProgram(gl, vertex, fragment) {
           pass(rays,chain.rays,{source:d[1]},{focus,leftEye,rightEye,
             beamState:[eyeTime<2.2?ramp(eyeTime,.62,1.34):ramp(eyeTime,2.36,2.73),beamGain,Math.min(eyeTime,4)*1.9]});
           pass(composite,null,{source:scene,bloom:u[0],flare:chain.streak[1],shafts:chain.rays},
-            {strength:[moving?.21:.135,(1.1-.54*beamGain)*flare,.27*flare+(.72-.27*flare)*beamGain],
+            {strength:[moving?.13:.083,(.58-.5*beamGain)*flare,.11*flare*(1.-beamGain)+.045*beamGain],
               rhythm:[Number(!!dj && !reduce.matches),beats*.095+.41*Math.sin(elapsed*.95),bounce],tint,focus,leftEye,rightEye});
           gl.activeTexture(gl.TEXTURE0);
           gl.enable(gl.DEPTH_TEST);
@@ -4487,6 +4513,7 @@ function createShaderProgram(gl, vertex, fragment) {
       const lockLens = introLens ? (eyeTime<2.2 ? ramp(eyeTime,.62,1.34) : ramp(eyeTime,2.36,2.73)) : driveLens;
       const snapLens = introLens ? beat(eyeTime,1.22,1.34,1.37,1.59)+beat(eyeTime,2.64,2.73,2.79,3.04) : 0;
       const motif=cues[openingID];
+      gl.uniform1f(u.ignition,introLens && !reduce.matches ? eyeTime : 4);
       gl.uniform2f(u.facetDrive,introLens?.38+.035*motif[4]:.6,introLens?Math.sign(motif[5]):1);
       gl.uniform3f(u.lensMotor,reduce.matches?0:driveLens,lockLens,snapLens);
       gl.uniform2f(u.lids,1-shutter[0],1-shutter[1]);

@@ -184,6 +184,101 @@ function createShaderProgram(gl, vertex, fragment) {
     weatherTarget.heat = heat;
     weatherTarget.wind = wind;
   };
+  // Weather environment layer: rain, snow, fog banks and heat motes drift
+  // across the empty lower half of the page on a lightweight 2D canvas.
+  {
+    const cv = document.querySelector('#skyline');
+    if (cv && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const cx = cv.getContext('2d');
+      let W = 0, H = 0;
+      const resize = () => {
+        const dpr = Math.min(devicePixelRatio || 1, 2);
+        W = cv.clientWidth; H = cv.clientHeight;
+        cv.width = W*dpr; cv.height = H*dpr;
+        cx.setTransform(dpr,0,0,dpr,0,0);
+      };
+      resize();
+      addEventListener('resize', resize);
+      const drops = [], flakes = [], motes = [], banks = [];
+      for (let i=0;i<4;i++) banks.push({x:Math.random(),y:.45+Math.random()*.5,r:.22+Math.random()*.2,v:.006+Math.random()*.012,phase:Math.random()*7});
+      let last = performance.now();
+      const loop = now => {
+        requestAnimationFrame(loop);
+        const dt = Math.min(60,now-last)/1000;
+        last = now;
+        if (!W) return;
+        const cond = weatherNow[0], frost = weatherNow[1], heat = weatherNow[2], wind = weatherNow[3];
+        cx.clearRect(0,0,W,H);
+        // fog banks: broad soft masses sliding horizontally with the wind
+        const foggy = Math.max(cond*.55,frost*.3);
+        if (foggy>.04) {
+          for (const b of banks) {
+            b.x += dt*b.v*(.25+wind*2.4);
+            if (b.x-b.r>1.15) b.x = -b.r*1.1;
+            const wob = Math.sin(now*.0004+b.phase)*.04;
+            const gx = b.x*W, gy = (b.y+wob)*H, gr = b.r*W*.5;
+            const g = cx.createRadialGradient(gx,gy,0,gx,gy,gr);
+            const a = foggy*.16;
+            g.addColorStop(0,'rgba(180,205,228,'+a+')');
+            g.addColorStop(1,'rgba(180,205,228,0)');
+            cx.fillStyle = g;
+            cx.fillRect(gx-gr,gy-gr*.55,gr*2,gr*1.1);
+          }
+        }
+        // rain streaks, slanted by the wind
+        if (cond>.2 && frost<.5) {
+          const want = Math.floor(cond*230);
+          while (drops.length<want) drops.push({x:Math.random()*W,y:Math.random()*H-H,v:520+Math.random()*300});
+          while (drops.length>want) drops.pop();
+          cx.strokeStyle = 'rgba(165,200,235,.34)';
+          cx.lineWidth = 1;
+          cx.beginPath();
+          const slant = 8+wind*85;
+          for (const d of drops) {
+            d.y += d.v*dt;
+            d.x += slant*dt*.8;
+            if (d.y>H+30) { d.y = -20-Math.random()*40; d.x = Math.random()*W; }
+            const len = 9+d.v*.02;
+            cx.moveTo(d.x,d.y);
+            cx.lineTo(d.x-slant*.11,d.y-len);
+          }
+          cx.stroke();
+        } else drops.length = 0;
+        // snow flurries
+        if (frost>.2) {
+          const want = Math.floor(frost*150);
+          while (flakes.length<want) flakes.push({x:Math.random()*W,y:Math.random()*H-H,v:32+Math.random()*45,r:.8+Math.random()*1.7,ph:Math.random()*7});
+          while (flakes.length>want) flakes.pop();
+          cx.fillStyle = 'rgba(225,238,252,.7)';
+          for (const f of flakes) {
+            f.y += f.v*dt;
+            f.x += (Math.sin(now*.001+f.ph)*14+wind*70)*dt;
+            if (f.y>H+8) { f.y = -8; f.x = Math.random()*W; }
+            cx.beginPath();
+            cx.arc(f.x,f.y,f.r,0,6.283);
+            cx.fill();
+          }
+        } else flakes.length = 0;
+        // hot weather: rising dust and pollen motes
+        if (heat>.25) {
+          const want = Math.floor(heat*90);
+          while (motes.length<want) motes.push({x:Math.random()*W,y:H*Math.random(),v:11+Math.random()*22,ph:Math.random()*7,r:.7+Math.random()*1.4});
+          while (motes.length>want) motes.pop();
+          cx.fillStyle = 'rgba(255,208,140,.4)';
+          for (const m of motes) {
+            m.y -= m.v*dt;
+            m.x += Math.sin(now*.0008+m.ph)*18*dt + wind*55*dt;
+            if (m.y<-8) { m.y = H+8; m.x = Math.random()*W; }
+            cx.beginPath();
+            cx.arc(m.x,m.y,m.r,0,6.283);
+            cx.fill();
+          }
+        } else motes.length = 0;
+      };
+      requestAnimationFrame(loop);
+    }
+  }
+
   {
     const presets = {rain:[.85,0,.1,.35],storm:[1,0,.15,.8],snow:[.5,.9,0,.3],freezing:[.2,1,0,.15],hot:[.1,0,1,.2],humid:[.8,0,.6,.1],windy:[.05,0,.3,.9]};
     const pick = new URLSearchParams(location.search).get('weather');

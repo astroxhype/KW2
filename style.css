@@ -364,6 +364,17 @@ section h2 {
 
 
 
+.cooling-mist {
+  position:absolute;z-index:2;pointer-events:none;width:9%;aspect-ratio:1;
+  background:radial-gradient(ellipse,#d8edff99,transparent 70%);
+  animation:vent 1.24s ease-out both;opacity:0;mix-blend-mode:screen;
+}
+@keyframes vent {
+  0% {transform:translate(-50%,-30%) scale(.23);opacity:0}
+  23% {opacity:.42}
+  100% {transform:translate(calc(-50% + var(--drift)),-225%) scale(1.85);opacity:0}
+}
+
 .energy-spark {
   position:absolute;z-index:2;pointer-events:none;width:3px;height:10px;border-radius:999px;
   color:var(--accent);background:currentColor;opacity:0;mix-blend-mode:screen;

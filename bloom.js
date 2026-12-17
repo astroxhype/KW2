@@ -415,7 +415,35 @@ function createShaderProgram(gl, vertex, fragment) {
     if(hero && bootAge>=3) dockInstantly();
     else { eyeTime=scoreTime(eyeTime); flyHome(bootAge); }
     if(reduce.matches){thermal=0;return;}
-    thermal=0;
+    // Mechanical work, taps and sustained interaction soak heat into the
+    // shell. It builds on a fast curve and dissipates on a much slower one.
+    const exertion=Math.min(1,mechanics[0]*.48+(held?.5:0)+
+      beat(now-Math.max(lastTap,impactTime),0,125,300,840)*.6+
+      (now-lastInput<2600?.14:0)+beat(bootAge,.87,1.19,1.99,2.57)*.3);
+    thermal+=(exertion-thermal)*(1-Math.exp(-dt/(exertion>thermal?2600:8000)));
+    if(thermal>.4 && now-ventAt>7500 && !hero){
+      ventAt=now;
+      // Release wisps from the two highest visible joints. Once detached
+      // they drift upwards independently of the head's next movement.
+      const order=axes.map(([x,y],i)=>({i,height:rotation[1]*x+rotation[4]*y}))
+        .sort((a,b)=>b.height-a.height);
+      const rect=bloom.getBoundingClientRect();
+      for(const {i} of order.slice(0,2)){
+        const pos=[0,0];
+        projectMascotPoint(pos,axes[i][0]*.77,axes[i][1]*.77,.12);
+        for(let j=0;j<3;j++){
+          const fog=document.createElement('i');
+          fog.className='cooling-mist';
+          fog.setAttribute('aria-hidden','true');
+          fog.style.left=(pos[0]-rect.left)+'px';
+          fog.style.top=(pos[1]-rect.top)+'px';
+          fog.style.setProperty('--drift',(j-1+axes[i][0])*.045*rect.width+'px');
+          fog.style.animationDelay=j*.105+'s';
+          bloom.append(fog);
+          setTimeout(()=>fog.remove(),1750);
+        }
+      }
+    }
   }
   function startupPose(){
     if(bootAge>=3) return;
@@ -2929,9 +2957,29 @@ function createShaderProgram(gl, vertex, fragment) {
       float strip = 1.-smoothstep(.009-aa,.009+aa,dist);
       float groove = 1.-smoothstep(.0,.007+aa,abs(dist-.021));
       base = mix(base,vec3(.009,.012,.017),recess*drive.x);
+      base = mix(base,vec3(.047,.043,.034),recess*.13);
       base += vec3(.15,.17,.2)*groove*drive.x;
       float spill = .25*(1.-smoothstep(.0,.105,dist));
       return base+lamp.w*((led+vec3(.27))*strip+led*spill);
+    }
+
+    // Cook-Torrance specular with GGX distribution, Smith visibility and
+    // Schlick Fresnel. Used for tight energy-conserving key highlights.
+    vec3 ggx(vec3 N, vec3 V, vec3 L, float rough, vec3 F0) {
+      vec3 H = normalize(V+L);
+      float NoL = max(dot(N,L),0.);
+      if (NoL <= 0.) return vec3(0.);
+      float NoV = max(dot(N,V),1e-3);
+      float NoH = max(dot(N,H),0.);
+      float VoH = max(dot(V,H),0.);
+      float a = rough*rough;
+      float a2 = a*a;
+      float denom = NoH*NoH*(a2-1.)+1.;
+      float D = a2/(3.14159265*denom*denom);
+      float k = (rough+1.)*(rough+1.)/8.;
+      float G = (NoV/(NoV*(1.-k)+k))*(NoL/(NoL*(1.-k)+k));
+      vec3 F = F0+(vec3(1.)-F0)*pow(1.-VoH,5.);
+      return F*(D*G/(4.*NoV*NoL))*NoL;
     }
 
     void main() {
@@ -3051,7 +3099,12 @@ function createShaderProgram(gl, vertex, fragment) {
       float anisotropic = pow(max(0.,dot(R,normalize(vec3(-.72,.69,.04)))),20.);
       base += steel*anisotropic*(.018+.045*directionalGrain)*(.25+.75*rim+.35*sky);
       float broadSmudge = .5+.5*sin(local.x*17.+sin(local.y*13.)*1.7)*sin(local.y*19.+sin(local.x*11.));
-      base *= 1.-.018*broadSmudge*smoothstep(.2,.8,sky);
+      base *= 1.-.045*broadSmudge*smoothstep(.2,.8,sky);
+      // Sparse micro-scratches catch the ceiling light. They follow no
+      // machining pattern, unlike the regular tooling marks.
+      float scratchLines = smoothstep(.982,1.,sin(dot(local.xy,vec2(761.,349.))+sin(dot(local.xy,vec2(233.,617.)))*2.6))
+        + .6*smoothstep(.978,1.,sin(dot(local.xy,vec2(-419.,887.))+sin(radius*241.)*3.1));
+      base += steel*scratchLines*.042*sky*smoothstep(.15,.5,depth);
 
       float accent = panel(R,vec3(.83,.05,-.91),vec2(.15,.81),.104)
                    + panel(R,vec3(-.47,-.58,-.9),vec2(.51,.09),.13);
@@ -3108,6 +3161,20 @@ function createShaderProgram(gl, vertex, fragment) {
       }
       base += led*(accent+.066*max(0.,-R.y))*(.88+charge*.55);
       base += rim*mix(led,steel,smoothstep(-.53,.53,N.y-N.x))*.54;
+      if (material==0 || material==1) {
+        // Physically based key, fill and rim highlights plus a tight
+        // clearcoat lobe. Smudged patches scatter light with rougher lobes.
+        vec3 viewDir = vec3(0.,0.,1.);
+        float smudge2 = .5+.5*sin(local.x*17.+sin(local.y*13.)*1.7)*sin(local.y*19.+sin(local.x*11.));
+        float rough = mix(.15,.48,smudge2);
+        vec3 F0 = mix(vec3(.52,.58,.68),led,.06);
+        vec3 keyDir = normalize(vec3(-.5,.72,.45));
+        vec3 spec = ggx(N,viewDir,keyDir,rough,F0)*steel*.38
+          + ggx(N,viewDir,normalize(vec3(.68,.28,.55)),min(rough+.1,.9),F0)*steel*.22
+          + ggx(N,viewDir,normalize(vec3(.05,-.42,.75)),min(rough+.16,.9),F0)*led*.2;
+        spec += ggx(N,viewDir,keyDir,max(rough*.3,.045),vec3(.04))*.38*vec3(.9,.95,1.);
+        base = base*.94+spec;
+      }
       if (crest>0.) {
         // Split the strip light into a cool specular core and a tinted
         // fringe. Both follow the reflected view as the head turns.
@@ -3252,8 +3319,11 @@ function createShaderProgram(gl, vertex, fragment) {
             liquidColor=.66*liquidColor+powerArc*(vec3(.68,.92,1.)*core+
               (.83*hue+vec3(.09,.1,.34))*bell(d,.185)+.17*vec3(.28,.09,1.)*bell(u-branch,.29));
           }
+          // Sustained high thermal warms the coolant and the chamber metal.
+          liquidColor += vec3(1.,.34,.09)*tank.z*fill*.42;
           float transmission=(1.-.61*smoothstep(.69,.98,abs(u)))*(1.-.78*smoothstep(.75,.96,abs(v)));
           base=liquidColor*transmission+.19*base+vec3(glass);
+          base += vec3(1.,.3,.08)*tank.z*.12*transmission;
           // Paired telescoping rods and a toothed rotor behind the chamber glass.
           if (local.z>.05 && open>.001) {
             float rod = abs(abs(lateral)-.084);
@@ -3271,6 +3341,7 @@ function createShaderProgram(gl, vertex, fragment) {
             float metal = max(spokes,max(smoothstep(.026,.031,r),1.-smoothstep(.009,.014,r)));
             vec3 rotor = steel*(.22+.24*cos(theta)+.35*bell(r-.033,.004));
             base = mix(base,rotor+led*.16,wheel*metal*.86);
+            base += vec3(1.,.32,.07)*tank.z*wheel*metal*.5;
           }
         } else {
           float bevel = smoothstep(.003,.016,abs(along-.687));

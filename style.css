@@ -493,3 +493,4 @@ h1,.email a,#sound {white-space:nowrap}
   animation:develop var(--sweep,.9s) linear var(--start,.9s) backwards,entry-glow .9s ease-out var(--start,.9s),spectral-ink 1s ease-in-out var(--start,.9s)
 }
 .arriving .ink :is(strong,em){animation-name:spectral-ink;animation-delay:calc(var(--start,.9s) + .15s)}
+}

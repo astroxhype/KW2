@@ -153,6 +153,7 @@ function createShaderProgram(gl, vertex, fragment) {
   const weatherNow = new Float32Array(4);
   const weatherTarget = {condense:0,frost:0,heat:0,wind:0};
   let gustClock = 0;
+  let lastFog = -Infinity;
   (async () => {
     try {
       let lat,lon;
@@ -488,6 +489,18 @@ function createShaderProgram(gl, vertex, fragment) {
           setTimeout(()=>fog.remove(),1750);
         }
       }
+    }
+    if(weatherNow[0]>.3 && !hero && now-lastFog>Math.max(900,2600-1900*weatherNow[0])){
+      lastFog=now;
+      const rect=bloom.getBoundingClientRect();
+      const fog=document.createElement('i');
+      fog.className='cooling-mist ambient';
+      fog.setAttribute('aria-hidden','true');
+      fog.style.left=(rect.width*(.2+Math.random()*.6))+'px';
+      fog.style.top=(rect.height*(.35+Math.random()*.5))+'px';
+      fog.style.setProperty('--drift',(Math.random()-.5)*rect.width*.3+'px');
+      bloom.append(fog);
+      setTimeout(()=>fog.remove(),1750);
     }
     if(weatherNow[3]>.05 && !hero){
       gustClock-=dt;
@@ -3018,10 +3031,10 @@ function createShaderProgram(gl, vertex, fragment) {
       // Weather film: humid air mists the casing and leaves droplets,
       // freezing air grows crystals that collect in the seams.
       float mist = weatherFx.x*smoothstep(.25,.9,.5+.5*sin(local.x*23.+sin(local.y*17.))*sin(local.y*29.+sin(local.x*13.)));
-      lit = mix(lit,vec3(.42,.47,.53),mist*.22);
-      vec2 cell = floor(local.xy*140.);
+      lit = mix(lit,vec3(.55,.6,.66),mist*.42);
+      vec2 cell = floor(local.xy*90.);
       float drop = step(.993,fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453));
-      lit += vec3(.5,.6,.7)*drop*weatherFx.x*weatherFx.x*.55;
+      lit += vec3(.65,.75,.85)*drop*weatherFx.x*weatherFx.x*.95;
       float edgeFrost = weatherFx.y*(1.-smoothstep(.0,.12,dist));
       lit += vec3(.6,.72,1.)*edgeFrost*.34;
       float crystal = weatherFx.y*smoothstep(.55,.95,sin(local.x*61.+local.z*37.)*sin(local.y*53.-local.z*29.));

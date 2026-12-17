@@ -184,6 +184,98 @@ function createShaderProgram(gl, vertex, fragment) {
     weatherTarget.heat = heat;
     weatherTarget.wind = wind;
   };
+  const envShared = {beam:null};
+  // Volumetric-style fog: domain-warped fractal noise in a WebGL fragment
+  // shader with forward-scattering, so the fog visibly glows around the
+  // mascot's lights instead of reading as flat smoke.
+  let fogLight = null;
+  {
+    const cv = document.querySelector('#fogbank');
+    if (cv && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const gl2 = cv.getContext('webgl',{alpha:true,premultipliedAlpha:false,antialias:false});
+      if (gl2) {
+        const vs = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
+        const fs = `precision mediump float;
+          uniform vec2 res;uniform float time;uniform float fogAmt;uniform float windK;
+          uniform vec2 lightUv;uniform vec3 lightCol;uniform float lightI;
+          float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+          float noise(vec2 p){
+            vec2 i=floor(p),f=fract(p);
+            f=f*f*(3.-2.*f);
+            return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x),f.y);
+          }
+          float fbm(vec2 p){
+            float v=0.,a=.5;
+            for(int i=0;i<5;i++){v+=a*noise(p);p=p*2.03+vec2(19.7,7.3);a*=.52;}
+            return v;
+          }
+          void main(){
+            vec2 uv=gl_FragCoord.xy/res;
+            float aspect=res.x/res.y;
+            vec2 wind=vec2(time*(.014+windK*.1),time*.004);
+            vec2 q=vec2(fbm(uv*vec2(2.4*aspect,2.4)+wind),fbm(uv*vec2(2.4*aspect,2.4)+vec2(5.2,1.3)+wind*.7));
+            float d=fbm(uv*vec2(2.9*aspect,2.9)+q*.95+wind*.5);
+            float vertical=mix(1.,.12,uv.y*uv.y);
+            float density=smoothstep(.28,.92,d)*vertical*fogAmt;
+            vec2 lp=vec2(lightUv.x*aspect,lightUv.y);
+            vec2 ap=vec2(uv.x*aspect,uv.y);
+            float dist=length(ap-lp);
+            float scatter=lightI/(.35+dist*dist*7.);
+            float forward=pow(max(0.,1.-dist*.8),2.);
+            vec3 col=vec3(.62,.7,.8)*density;
+            col+=lightCol*density*scatter*forward*1.9;
+            float edge=smoothstep(0.,.14,uv.y);
+            gl_FragColor=vec4(col,density*.66*edge);
+          }`;
+        const compile=(type,src)=>{const sh=gl2.createShader(type);gl2.shaderSource(sh,src);gl2.compileShader(sh);return sh;};
+        const prog=gl2.createProgram();
+        gl2.attachShader(prog,compile(gl2.VERTEX_SHADER,vs));
+        gl2.attachShader(prog,compile(gl2.FRAGMENT_SHADER,fs));
+        gl2.linkProgram(prog);
+        if (gl2.getProgramParameter(prog,gl2.LINK_STATUS)) {
+          gl2.useProgram(prog);
+          const buf=gl2.createBuffer();
+          gl2.bindBuffer(gl2.ARRAY_BUFFER,buf);
+          gl2.bufferData(gl2.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl2.STATIC_DRAW);
+          const loc=gl2.getAttribLocation(prog,'p');
+          gl2.enableVertexAttribArray(loc);
+          gl2.vertexAttribPointer(loc,2,gl2.FLOAT,false,0,0);
+          gl2.enable(gl2.BLEND);
+          gl2.blendFunc(gl2.SRC_ALPHA,gl2.ONE_MINUS_SRC_ALPHA);
+          const u={};
+          for (const k of ['res','time','fogAmt','windK','lightUv','lightCol','lightI']) u[k]=gl2.getUniformLocation(prog,k);
+          const fit=()=>{const dpr=Math.min(devicePixelRatio||1,1.5);cv.width=cv.clientWidth*dpr;cv.height=cv.clientHeight*dpr;gl2.viewport(0,0,cv.width,cv.height);};
+          fit();
+          addEventListener('resize',fit);
+          fogLight = {u,gl:gl2,cv};
+          const frame = now => {
+            requestAnimationFrame(frame);
+            if (!cv.width) return;
+            const fogAmt = Math.min(1,weatherNow[0]*.75+weatherNow[1]*.3);
+            if (fogAmt<.02) { gl2.clearColor(0,0,0,0); gl2.clear(gl2.COLOR_BUFFER_BIT); return; }
+            gl2.uniform2f(u.res,cv.width,cv.height);
+            gl2.uniform1f(u.time,now/1000);
+            gl2.uniform1f(u.fogAmt,fogAmt);
+            gl2.uniform1f(u.windK,weatherNow[3]);
+            let lx=.78,ly=.22,li=0,lc=[.7,.8,1.];
+            if (envShared.beam && cv.height) {
+              const r=cv.getBoundingClientRect();
+              lx=(envShared.beam.x-r.left)/r.width;
+              ly=1-(envShared.beam.y-r.top)/r.height;
+              lc=[center[0],center[1],center[2]];
+              li=faceState.power||0;
+            }
+            gl2.uniform2f(u.lightUv,lx,ly);
+            gl2.uniform3f(u.lightCol,lc[0],lc[1],lc[2]);
+            gl2.uniform1f(u.lightI,Math.min(1,.25+li*.9));
+            gl2.drawArrays(gl2.TRIANGLES,0,3);
+          };
+          requestAnimationFrame(frame);
+        }
+      }
+    }
+  }
+
   // Weather environment layer: rain, snow, fog banks and heat motes drift
   // across the empty lower half of the page on a lightweight 2D canvas.
   {
@@ -201,13 +293,14 @@ function createShaderProgram(gl, vertex, fragment) {
       addEventListener('resize', resize);
       const drops = [], flakes = [], motes = [], banks = [], splashes = [];
       const bloomEl = document.querySelector('#bloom');
-      let silhouette = null, beam = null;
+      let silhouette = null;
+      const setBeam = v => { envShared.beam = v; };
       let colliders = [];
       const measure = () => {
         if (!bloomEl) return;
         const r = bloomEl.getBoundingClientRect();
         const skylineTop = innerHeight - H;
-        beam = {x:r.left+r.width*.5,y:r.top+r.height*.38-skylineTop,rx:r.width*.85,ry:r.height*.9};
+        setBeam({x:r.left+r.width*.5,y:r.top+r.height*.38-skylineTop,rx:r.width*.85,ry:r.height*.9});
         colliders = [];
         if (r.width<4) return;
         const pos = [0,0];
@@ -275,8 +368,8 @@ function createShaderProgram(gl, vertex, fragment) {
             if (hit) continue;
             if (d.y>H+30) { d.y = -20-Math.random()*40; d.x = Math.random()*W; }
             const len = 9+d.v*.02;
-            if (beam) {
-              const bx = (d.x-beam.x)/beam.rx, by = (d.y-beam.y)/beam.ry;
+            if (envShared.beam) {
+              const bx = (d.x-envShared.beam.x)/envShared.beam.rx, by = (d.y-envShared.beam.y)/envShared.beam.ry;
               if (bx*bx+by*by < 1) { lit.push([d.x,d.y,slant,len]); continue; }
             }
             cx.moveTo(d.x,d.y);
@@ -3200,6 +3293,39 @@ function createShaderProgram(gl, vertex, fragment) {
       return lit;
     }
 
+    float hashR(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+
+    // Rain-on-glass height field: static condensation beads plus running
+    // drops that accelerate downward leaving evaporating trails behind.
+    float rainGlass(vec2 uv, float t) {
+      float h = 0.;
+      vec2 g1 = uv*38.;
+      vec2 id1 = floor(g1);
+      vec2 f1 = fract(g1);
+      float r1 = hashR(id1);
+      vec2 c1 = vec2(hashR(id1+1.31),hashR(id1+2.73))*.6+.2;
+      h += smoothstep(.22,.05,length((f1-c1)*vec2(1.,1.2)))*step(.68,r1)*.55;
+      vec2 g2 = uv*17.;
+      vec2 id2 = floor(g2);
+      vec2 f2 = fract(g2);
+      float r2 = hashR(id2+4.7);
+      vec2 c2 = vec2(hashR(id2+3.19),hashR(id2+5.23))*.6+.2;
+      h += smoothstep(.26,.06,length((f2-c2)*vec2(1.,1.15)))*step(.78,r2)*.8;
+      vec2 gp = vec2(uv.x*9.,uv.y*1.4);
+      float col = floor(gp.x);
+      float rc = hashR(vec2(col,3.7));
+      float speed = .05+.13*fract(rc*7.1);
+      float ph = fract(t*speed+rc*11.3);
+      float yPos = 1.25-ph*ph*2.5;
+      float xwob = (fract(rc*5.3)-.5)*.5+sin(t*1.3+rc*40.)*.035;
+      vec2 dp = vec2(fract(gp.x)-.5-xwob,fract(gp.y)-yPos);
+      float beadShape = smoothstep(.13,.035,length(dp*vec2(1.5,1.)));
+      float up = fract(gp.y)-yPos;
+      float trail = smoothstep(.14,.02,abs(dp.x))*smoothstep(.85,.08,up)*step(0.,up);
+      h += beadShape*1.2+trail*.3*smoothstep(.02,.12,ph);
+      return h;
+    }
+
     // Cook-Torrance specular with GGX distribution, Smith visibility and
     // Schlick Fresnel. Used for tight energy-conserving key highlights.
     vec3 ggx(vec3 N, vec3 V, vec3 L, float rough, vec3 F0) {
@@ -3414,18 +3540,21 @@ function createShaderProgram(gl, vertex, fragment) {
         spec += ggx(N,viewDir,keyDir,max(rough*.3,.045),vec3(.04))*.38*vec3(.9,.95,1.);
         base = base*.94+spec;
         if (wet>.005) {
-          // Water film amplifies the reflections; bead droplets crawl down
-          // the shell and glint when they face the key light.
+          // Water film amplifies reflections. Above it, a rain-on-glass
+          // height field perturbs the surface normal so every droplet
+          // refracts the studio lights and LEDs like real water.
           base += spec*wet*.9;
-          vec2 dpos = vec2(local.x*34.,local.y*9.+vfx.y*.28);
-          vec2 cell = floor(dpos);
-          vec2 f = fract(dpos);
-          float h = fract(sin(dot(cell,vec2(127.1,311.7)))*43758.5453);
-          vec2 ctr = vec2(fract(h*7.13),fract(h*3.71))*.5+.25;
-          float bd = length((f-ctr)*vec2(1.,1.6));
-          float bead = smoothstep(.3,.06,bd)*step(.82,h)*wet;
-          base += vec3(.75,.86,1.)*bead*(.2+.8*max(dot(N,keyDir),0.))*.4;
-          base += vec3(.4,.5,.62)*bead*.2;
+          vec2 ruv = local.xy*vec2(.5,-.5)+.5;
+          float e = .015;
+          float h0 = rainGlass(ruv,vfx.y);
+          float hx = rainGlass(ruv+vec2(e,0.),vfx.y);
+          float hy = rainGlass(ruv+vec2(0.,e),vfx.y);
+          vec3 n2 = normalize(N+vec3((h0-hx)*2.6,(h0-hy)*2.6,0.));
+          vec3 wspec = ggx(n2,viewDir,keyDir,.07,F0)*steel*.9
+            + ggx(n2,viewDir,keyDir,.035,vec3(.05))*vec3(.9,.95,1.)*1.3
+            + ggx(n2,viewDir,normalize(vec3(.68,.28,.55)),.1,F0)*steel*.4;
+          base += wspec*wet*.85*smoothstep(.02,.3,h0);
+          base = mix(base,base*vec3(.8,.87,1.),min(1.,wet*h0)*.5);
         }
       }
       if (crest>0.) {

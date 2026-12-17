@@ -1,17 +1,29 @@
 function createShaderProgram(gl, vertex, fragment) {
   const program = gl.createProgram();
+  const shaders = [];
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
     const shader = gl.createShader(type);
     gl.shaderSource(shader, source);
     gl.compileShader(shader);
     gl.attachShader(program, shader);
-    gl.deleteShader(shader);
+    shaders.push(shader);
   }
   gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    const message = gl.getProgramInfoLog(program);
+  const linked = gl.getProgramParameter(program, gl.LINK_STATUS);
+  const diagnostics = linked ? [] : [
+    ...shaders.map((shader, index) => {
+      const log = gl.getShaderInfoLog(shader);
+      return log ? (index === 0 ? 'Vertex shader: ' : 'Fragment shader: ') + log : '';
+    }),
+    gl.getProgramInfoLog(program)
+  ].filter(Boolean);
+  for (const shader of shaders) {
+    gl.detachShader(program, shader);
+    gl.deleteShader(shader);
+  }
+  if (!linked) {
     gl.deleteProgram(program);
-    throw Error(message);
+    throw Error(diagnostics.join('\n') || 'WebGL program failed to link');
   }
   gl.useProgram(program);
   return program;
@@ -726,6 +738,10 @@ function createShaderProgram(gl, vertex, fragment) {
     if(t<.36){
       surface.style.transform=homeTransform(t,close);
       return;
+    }
+    if(hero.motion && hero.motion.effect?.target!==surface){
+      hero.motion.cancel();
+      hero.motion=null;
     }
     if(!hero.motion && surface.animate){
       const frames=Array.from({length:313},(_,i)=>{
@@ -2637,6 +2653,8 @@ function createShaderProgram(gl, vertex, fragment) {
   const flow = new Uint8ClampedArray(height.length*4);
   const contact = [0,0];
   let waveTime = 0;
+  flow.fill(128);
+  let waveRevision = 0;
   let waveDebt = 0;
   let liquid = false;
   let wetUntil = 0;
@@ -2816,11 +2834,14 @@ function createShaderProgram(gl, vertex, fragment) {
     if (reduce.matches || (!held && now>wetUntil)) {
       height.fill(0);
       velocity.fill(0);
+      flow.fill(128);
+      waveRevision++;
       liquid = false;
       waveDebt = 0;
       return;
     }
-    waveDebt += Math.min(dt,100)*.12;
+    waveDebt += Math.min(dt,50)*.12;
+    if (waveDebt<1) return;
     // Fixed 120 Hz. The wave travels just over half a cell per step,
     // below the stability limit for a two-dimensional grid.
     while (waveDebt>=1) {
@@ -2834,18 +2855,25 @@ function createShaderProgram(gl, vertex, fragment) {
         disturb(x+dx,y+dy,drive);
         disturb(x-dx,y-dy,-drive);
       }
-      for (let i=grid; i<height.length-grid; i++) {
-        const laplacian = height[i-1]+height[i+1]+height[i-grid]+height[i+grid]-4*height[i];
-        velocity[i] = damping[i]*(velocity[i]+.27*laplacian);
+      for (let row=grid; row<height.length-grid; row+=grid) {
+        for (let i=row+1; i<row+grid-1; i++) {
+          const laplacian = height[i-1]+height[i+1]+height[i-grid]+height[i+grid]-4*height[i];
+          velocity[i] = damping[i]*(velocity[i]+.27*laplacian);
+        }
       }
-      for (let i=grid; i<height.length-grid; i++) height[i] += velocity[i];
+      for (let row=grid; row<height.length-grid; row+=grid) {
+        for (let i=row+1; i<row+grid-1; i++) height[i] += velocity[i];
+      }
     }
     // Pack slope and wave speed for linear filtering on mobile GPUs.
-    for (let i=grid; i<height.length-grid; i++) {
-      flow[4*i] = 128+(height[i+1]-height[i-1])*215;
-      flow[4*i+1] = 128+(height[i+grid]-height[i-grid])*215;
-      flow[4*i+2] = 128+velocity[i]*620;
+    for (let row=grid; row<height.length-grid; row+=grid) {
+      for (let i=row+1; i<row+grid-1; i++) {
+        flow[4*i] = 128+(height[i+1]-height[i-1])*215;
+        flow[4*i+1] = 128+(height[i+grid]-height[i-grid])*215;
+        flow[4*i+2] = 128+velocity[i]*620;
+      }
     }
+    waveRevision++;
   }
 
   function slerpQuaternion(out, from, to, amount) {
@@ -4153,7 +4181,9 @@ function createShaderProgram(gl, vertex, fragment) {
     locations.collars = gl.getUniformLocation(program,'collars[0]');
     locations.actuators = gl.getUniformLocation(program,'actuators[0]');
     locations.liquid = gl.getUniformLocation(program,'liquid');
+    let uploadedWaveRevision = -1;
     const wavesTexture = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D,wavesTexture);
     gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,grid,grid);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
@@ -4189,7 +4219,7 @@ function createShaderProgram(gl, vertex, fragment) {
       function program(body) {
         const id = createShaderProgram(gl,quad,head+body);
         const cache = new Map();
-        return {id,loc(name) {
+        return {id,samplersSet:false,loc(name) {
           if (!cache.has(name)) cache.set(name,gl.getUniformLocation(id,name));
           return cache.get(name);
         }};
@@ -4279,9 +4309,9 @@ function createShaderProgram(gl, vertex, fragment) {
           base.rgb = safe(base.rgb);
           base.a = isnan(base.a) ? 0. : clamp(base.a,0.,1.);
           float edge = smoothstep(0.,.16,uv.x)*smoothstep(0.,.16,1.-uv.y);
-          vec3 glow = texture(bloom,uv).rgb*strength.x
-            + texture(flare,uv).rgb*strength.y*mix(vec3(.55,.78,1.),tint,.5)
-            + texture(shafts,uv).rgb*strength.z*mix(tint,vec3(1.),.25);
+          vec3 glow = texture(bloom,uv).rgb*strength.x;
+          if(strength.y>0.)glow+=texture(flare,uv).rgb*strength.y*mix(vec3(.55,.78,1.),tint,.5);
+          if(strength.z>0.)glow+=texture(shafts,uv).rgb*strength.z*mix(tint,vec3(1.),.25);
           if (rhythm.x>0. && base.a<1.) {
             vec2 axis = vec2(cos(rhythm.y),sin(rhythm.y));
             vec2 beam = abs(vec2(dot(axis,d),dot(vec2(-axis.y,axis.x),d)));
@@ -4351,9 +4381,11 @@ function createShaderProgram(gl, vertex, fragment) {
           const input=inputs[name];
           gl.activeTexture(gl.TEXTURE0+unit);
           gl.bindTexture(gl.TEXTURE_2D,input.t);
-          gl.uniform1i(shader.loc(name),unit++);
+          if (!shader.samplersSet) gl.uniform1i(shader.loc(name),unit);
+          unit++;
           if (name === 'source') gl.uniform2f(shader.loc('texel'),1/input.w,1/input.h);
         }
+        shader.samplersSet=true;
         for (const name in values) {
           const value=values[name];
           const id = shader.loc(name);
@@ -4388,9 +4420,11 @@ function createShaderProgram(gl, vertex, fragment) {
           const depth=moving?2:d.length;
           for (let i = 1; i < depth; i++) pass(down,d[i],{source:d[i-1]});
           for (let i = depth-2; i >= 0; i--) pass(up,u[i],{source:i === depth-2 ? d[i+1] : u[i+1],base:d[i]});
-          pass(streak,chain.streak[0],{source:d[1]},{stride:1.6,isolate:1});
-          pass(streak,chain.streak[1],{source:chain.streak[0]},{stride:7,isolate:0});
-          pass(rays,chain.rays,{source:d[1]},{focus});
+          if(flare>0){
+            pass(streak,chain.streak[0],{source:d[1]},{stride:1.6,isolate:1});
+            pass(streak,chain.streak[1],{source:chain.streak[0]},{stride:7,isolate:0});
+            pass(rays,chain.rays,{source:d[1]},{focus});
+          }
           pass(composite,null,{source:scene,bloom:u[0],flare:chain.streak[1],shafts:chain.rays},
             {strength:[moving?.21:.135,1.1*flare,.27*flare],
               rhythm:[Number(!!dj && !reduce.matches),beats*.095+.41*Math.sin(elapsed*.95),bounce],tint,focus,leftEye,rightEye});
@@ -4433,7 +4467,6 @@ function createShaderProgram(gl, vertex, fragment) {
       const posted = post.begin();
       gl.useProgram(program);
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D,wavesTexture);
       gl.viewport(...sceneViewport);
       gl.uniform3fv(u.palms,palms);
       gl.uniform4fv(u.expressionLED,expressionLED);
@@ -4458,7 +4491,10 @@ function createShaderProgram(gl, vertex, fragment) {
       gl.uniform2fv(u.collars,collars);
       gl.uniform4fv(u.actuators,actuators);
       gl.uniform1i(u.liquid,liquid);
-      if (liquid) gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,grid,grid,gl.RGBA,gl.UNSIGNED_BYTE,flow);
+      if (liquid && uploadedWaveRevision!==waveRevision) {
+        gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,grid,grid,gl.RGBA,gl.UNSIGNED_BYTE,flow);
+        uploadedWaveRevision=waveRevision;
+      }
       gl.uniform2fv(u.hud,faceState.hud);
       gl.uniform1f(u.visor,shadeVisor);
       gl.uniform1f(u.shadow,shadeAlpha*(1-ramp(shadeLift,0,.25)));
@@ -5426,6 +5462,7 @@ function createShaderProgram(gl, vertex, fragment) {
     softwareCanvas.hidden = false;
     software.resize();
     paint = software.render;
+    if(hero)flyHome(bootAge);
   }
 
   const frameInterval=1000/120;
@@ -5521,6 +5558,7 @@ function createShaderProgram(gl, vertex, fragment) {
         canvas.hidden = false;
         if (softwareCanvas) softwareCanvas.hidden = true;
         resizeBuffer();
+        if(hero)flyHome(bootAge);
       } else useSoftware();
     } catch (error) {
       console.warn('Using CPU renderer',error);

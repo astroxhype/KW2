@@ -139,6 +139,8 @@ function createShaderProgram(gl, vertex, fragment) {
   const jointVel = new Float32Array(8*2);
   const jointFlinch = new Float32Array(8);
   let rotationVelocityX = 0, rotationVelocityY = 0;
+  let beamBoost = 1, amberMix = 0;
+  const pigmentShifted = new Float32Array(3);
   const neckMatrix = new Float32Array([1,0,0,0,1,0,0,0,1]);
   const neckState = {pitch:0,yaw:0,vp:0,vy:0};
   const collarVelocity = new Float32Array(8);
@@ -2312,6 +2314,18 @@ function createShaderProgram(gl, vertex, fragment) {
     faceState.hud[0] = shadeHudX;
     faceState.hud[1] = shadeHudY;
     gesturePose(now,dt);
+    // Adaptive beam states: scanning and focus-lock tighten into a bright
+    // spot, glances brighten slightly, boot strobes while the panel warms
+    // up, and deep sleep slides the pigment toward amber parking light.
+    beamBoost = 1;
+    if (expressionType === 3 || expressionType === 9) beamBoost = 1.45;
+    else if (expressionType === 5 || expressionType === 10) beamBoost = 1.18;
+    if (bootAge < 3.4) beamBoost *= .72+.55*Math.abs(Math.sin(bootAge*23.))*ramp(bootAge,3.1,3.4);
+    beamBoost *= 1-.55*doze;
+    amberMix = doze*.55;
+    pigmentShifted[0] = center[0]*(1-amberMix)+1.*amberMix;
+    pigmentShifted[1] = center[1]*(1-amberMix)+.58*amberMix;
+    pigmentShifted[2] = center[2]*(1-amberMix)+.16*amberMix;
     updateRotation();
     drawWake(now);
   }
@@ -3297,6 +3311,7 @@ function createShaderProgram(gl, vertex, fragment) {
       }
       float energy = transmission*smoothstep(.01,.46,opening)*(.92+.65*charge);
       energy *= power*(1.+.38*heartbeat+.24*rippleGlow);
+
       float glow = exp(-max(lens,0.)*20.)*power*(1.+.58*heartbeat+.28*rippleGlow);
       vec3 core = mix(pigment,vec3(1.),.37-.14*drive.x+.39*charge+.15*focus);
       core = mix(core,vec3(1.),.14*heartbeat);
@@ -3319,6 +3334,22 @@ function createShaderProgram(gl, vertex, fragment) {
       metal += ink*glow*energy*(throughLens ? .14+.12*drive.x : .29);
       metal += core*energy*lit*matrix*scanTexture*(throughLens ? .82+.17*drive.x : 1.);
       metal += vec3(1.)*band*(throughLens ? 0. : .6)*energy*lit;
+      if (!throughLens) {
+        // Anamorphic flare: a horizontal streak compressed vertically,
+        // blue-shifted like real cylindrical-lens bloom, running past the
+        // housing edges only while the emitter is bright.
+        float beamOn = energy*lit;
+        float streakCore = exp(-abs(slot.y)*270.)*exp(-max(abs(slot.x)-.02,0.)*13.);
+        float streakWide = exp(-abs(slot.y)*90.)*exp(-max(abs(slot.x)-.05,0.)*7.5);
+        metal += vec3(.42,.6,1.)*streakCore*beamOn*.5;
+        metal += vec3(.3,.45,1.)*streakWide*beamOn*.16;
+        // Chromatic fringe: dispersion splits the lens boundary — red on
+        // the outer edge, cyan inner, strongest at glancing brightness.
+        float fringe = exp(-abs(lens-.006)*80.);
+        float sideSign = sign(slot.x);
+        metal += vec3(1.,.14,.1)*fringe*smoothstep(.0,.018,slot.x*sideSign)*beamOn*.34;
+        metal += vec3(.1,.75,1.)*fringe*smoothstep(.0,.018,-slot.x*sideSign)*beamOn*.34;
+      }
       if (eyeFx.w > -.5) {
         float progress = clamp(eyeFx.w,0.,1.);
         float envelope = smoothstep(0.,.08,progress)*(1.-smoothstep(.82,1.,progress));
@@ -4721,7 +4752,7 @@ function createShaderProgram(gl, vertex, fragment) {
       gl.uniform1f(u.charge,faceState.charge);
       gl.uniform1f(u.focus,faceState.focus);
       gl.uniform1f(u.scan,faceState.scan);
-      gl.uniform1f(u.power,faceState.power);
+      gl.uniform1f(u.power,faceState.power*beamBoost);
       gl.uniformMatrix3fv(u.rotation,false,rotation);
       gl.uniform2fv(u.offset,faceState.offset);
       gl.uniform2fv(u.collars,collars);
@@ -4737,7 +4768,7 @@ function createShaderProgram(gl, vertex, fragment) {
       gl.uniform2fv(u.hud,faceState.hud);
       gl.uniform1f(u.visor,shadeVisor);
       gl.uniform1f(u.shadow,shadeAlpha*(1-ramp(shadeLift,0,.25)));
-      gl.uniform3fv(u.pigment,center);
+      gl.uniform3fv(u.pigment,amberMix>.01?pigmentShifted:center);
       gl.uniform1f(u.cameraDepth,cameraDistance);
       gl.uniform1f(u.projectionScale,modelScale);
       gl.uniform1f(u.sleepShade,sleepShade);

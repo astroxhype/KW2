@@ -1997,11 +1997,17 @@ function createShaderProgram(gl, vertex, fragment) {
   }
 
   function startExpression(t) {
-    const choice = Math.random();
-    expressionType = choice < .25 ? 1 : choice < .5 ? 2 : choice < .75 ? 3 : 4;
+    // Weighted draw across the full repertoire. LED-icon expressions are
+    // rarer than behavioral ones so the machine language stays special.
+    const roll = Math.random();
+    let type;
+    if (roll < .5) type = 1+Math.floor(Math.random()*4);        // squint, skeptic, scan, eye-roll
+    else if (roll < .86) type = 5+Math.floor(Math.random()*6);  // behavioral set
+    else type = 11+Math.floor(Math.random()*4);                 // LED icons
+    expressionType = type;
     expressionAt = t;
-    expressionEnd = t+(expressionType === 1 ? 1.2 : expressionType === 2 ? 1.4 :
-      expressionType === 3 ? .7 : 1.5);
+    const durations = {1:1.2,2:1.4,3:.7,4:1.5,5:.85,6:1.1,7:1.6,8:.9,9:1.3,10:.8,11:1.4,12:1.9,13:1.7,14:1.5};
+    expressionEnd = t+(durations[type]||1.2);
     expressionSide = Math.random() < .5 ? -1 : 1;
     nextExpressionAt = t+6+Math.random()*6;
   }
@@ -2011,7 +2017,7 @@ function createShaderProgram(gl, vertex, fragment) {
     const tNow = elapsed;
     expressionType = type;
     expressionAt = tNow;
-    expressionEnd = tNow+(type === 4 ? 1.5 : type === 5 ? 2.2 : type === 6 ? 1.7 : 1.2);
+    expressionEnd = tNow+({4:1.5,5:.85,6:1.1,7:1.6,8:.9,9:1.3,10:.8,11:1.4,12:1.9,13:1.7,14:1.5}[type]||1.2);
     expressionSide = 1;
     nextExpressionAt = expressionEnd+6;
   };
@@ -2025,6 +2031,40 @@ function createShaderProgram(gl, vertex, fragment) {
       const spin = u*Math.PI*4*(expressionSide < 0 ? -1 : 1);
       faceState.gaze[0] += Math.sin(spin)*.52*env;
       faceState.gaze[1] += (.32+Math.cos(spin)*.3)*env;
+    }
+    if (expressionType === 5) {
+      // Double-take: dart away, whip back past center, settle.
+      const dart = beat(u,0,.22,.34,.58)*expressionSide;
+      const back = beat(u,.3,.52,.6,1)*expressionSide;
+      faceState.gaze[0] += (dart*.85-back*1.15)*env;
+    }
+    if (expressionType === 6) {
+      // Nervous tremble: rapid micro-darting in place.
+      faceState.gaze[0] += Math.sin(u*43)*.09*env*Math.sin(u*7.3);
+      faceState.gaze[1] += Math.sin(u*37+1.3)*.05*env;
+    }
+    if (expressionType === 7) {
+      // Unimpressed: slow sideways look, lids heavy.
+      faceState.gaze[0] += expressionSide*ramp(u,.15,.75)*.72*env;
+      faceState.gaze[1] += ramp(u,.2,.6)*.18*env;
+    }
+    if (expressionType === 8) {
+      // Wake flutter: rapid reboot blinking — handled through the lids below.
+    }
+    if (expressionType === 9) {
+      // Focus lock: converge dead-center and hold.
+      faceState.gaze[0] += (0-faceState.gaze[0])*.85*env;
+      faceState.gaze[1] += (.04-faceState.gaze[1])*.85*env;
+    }
+    if (expressionType === 10) {
+      // Side-eye dart: sharp glance, hold, hold, release.
+      faceState.gaze[0] += expressionSide*ramp(u,.06,.24)*.95*env;
+    }
+    if (expressionType >= 11) {
+      // LED icon expressions: kinds 6-9, envelope in .y, running time in .z.
+      expressionLED[0] = expressionType-1;
+      expressionLED[1] = env;
+      expressionLED[2] = t-expressionAt;
     }
   }
 
@@ -2155,6 +2195,22 @@ function createShaderProgram(gl, vertex, fragment) {
     if (expressionType === 3) {
       leftOpening += (1.1-leftOpening)*expressionProgress;
       rightOpening += (1.1-rightOpening)*expressionProgress;
+    }
+    if (expressionType === 7) {
+      // Unimpressed: heavy lids with the trailing eye lagging the lead.
+      leftOpening += (.48-leftOpening)*expressionProgress;
+      rightOpening += ((expressionSide<0?.68:.42)-rightOpening)*expressionProgress;
+    }
+    if (expressionType === 8) {
+      // Wake flutter: rapid lid stutter like a rebooting panel.
+      const flut = Math.max(0,Math.sin((t-expressionAt)*37))*expressionProgress;
+      leftOpening *= 1-.72*flut;
+      rightOpening *= 1-.72*flut;
+    }
+    if (expressionType === 9) {
+      // Focus lock: eyes widen slightly then hold.
+      leftOpening += (1.14-leftOpening)*expressionProgress*.6;
+      rightOpening += (1.14-rightOpening)*expressionProgress*.6;
     }
     leftOpening += (.035-leftOpening)*sleepBlend;
     rightOpening += (.035-rightOpening)*sleepBlend;
@@ -3061,18 +3117,73 @@ function createShaderProgram(gl, vertex, fragment) {
       return sqrt(min(dot(p-vec2(0.,1.),p-vec2(0.,1.)),dot(p-.5*max(p.x+p.y,0.),p-.5*max(p.x+p.y,0.))))*sign(p.x-p.y);
     }
     float markDistance(vec2 v){
-      if(expressionLED.x>5.5){
+      float kind=expressionLED.x;
+      float tm=expressionLED.z;
+      if(kind>9.5){
+        if(kind<10.5){
+          // Warning triangle: stroked outline, exclamation bar and dot.
+          vec2 p=v*vec2(1.,1.15)+vec2(0.,.002);
+          float tri=min(min(
+            markLine(p,vec2(-.046,-.03),vec2(0.,.05)),
+            markLine(p,vec2(0.,.05),vec2(.046,-.03))),
+            markLine(p,vec2(-.046,-.03),vec2(.046,-.03)))-.0045;
+          float bar=markLine(p,vec2(0.,.026),vec2(0.,-.004))-.0045;
+          float dot2=length(p-vec2(0.,-.019))-.005;
+          float blink=.75+.25*sin(tm*10.);
+          return min(tri,min(bar,dot2))*blink;
+        }
+        if(kind<11.5){
+          // Diagnostic readout: scrolling rows of dot-matrix blocks.
+          float d=1.;
+          for(int col=0;col<5;col++){
+            float cx=-.048+float(col)*.024;
+            float scroll=fract(tm*.5+float(col)*.31)*.09-.045;
+            for(int row=0;row<3;row++){
+              float ry=-.02+float(row)*.02+scroll-.045;
+              float on=step(.45,fract(sin(float(col)*91.7+float(row)*47.3+floor(tm*2.+float(col))*53.1)*43758.5));
+              float bx=max(abs(v.x-cx)-.007,abs(v.y-ry)-.005);
+              d=min(d,bx+100.*(1.-on));
+            }
+          }
+          return d-.001;
+        }
+        if(kind<12.5){
+          // EQ waveform: five stroked bars bouncing at different rates.
+          float d=1.;
+          for(int col=0;col<5;col++){
+            float cx=-.044+float(col)*.022;
+            float h=.012+.017*(.5+.5*sin(tm*(5.3+float(col)*1.7)+float(col)*2.4));
+            d=min(d,markLine(v,vec2(cx,-.026),vec2(cx,-.026+h))-.0045);
+          }
+          return d;
+        }
+        // Wifi arcs: concentric arcs pulsing outward from a base dot.
+        float d=1.;
+        vec2 c=vec2(0.,-.034);
+        d=min(d,length(v-c)-.0045);
+        for(int i=0;i<3;i++){
+          float rr=.016+float(i)*.016;
+          float pulse=.35+.65*step(fract(tm*.8-float(i)*.25),.6);
+          vec2 q=v-c;
+          float ang=atan(q.x,q.y+.0001);
+          float arc=abs(length(q)-rr)-.0035;
+          arc=max(arc,abs(ang)-1.05);
+          d=min(d,arc+100.*(1.-pulse));
+        }
+        return d;
+      }
+      if(kind>5.5){
         vec2 h=vec2(v.x*2.6,-(v.y+.004)*3.1)+vec2(0.,.34);
         float scalePulse=1.+.12*sin(expressionLED.z*9.);
         return sdHeart(h/( .16*scalePulse))*.16*scalePulse-.004;
       }
-      if(expressionLED.x>3.5){
+      if(kind>3.5){
         float frame=abs(max(abs(v.x)-.056,abs(v.y)-.031))-.0045;
         float tip=max(abs(v.x-.065)-.006,abs(v.y)-.012);
         float bar=max(abs(v.x+.037)-.008,abs(v.y)-.019);
         return min(min(frame,tip),bar);
       }
-      if(expressionLED.x<2.5) {
+      if(kind<2.5) {
         v.x*=.65;
         float r=length(v);
         float a=atan(v.y,v.x+.000001)+expressionLED.z*8.;

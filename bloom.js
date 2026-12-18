@@ -252,22 +252,31 @@ function createShaderProgram(gl, vertex, fragment) {
           gl2.blendFunc(gl2.SRC_ALPHA,gl2.ONE_MINUS_SRC_ALPHA);
           const u={};
           for (const k of ['res','time','fogAmt','windK','lightUv','lightCol','lightI']) u[k]=gl2.getUniformLocation(prog,k);
-          const fit=()=>{const dpr=Math.min(devicePixelRatio||1,1.5);cv.width=cv.clientWidth*dpr;cv.height=cv.clientHeight*dpr;gl2.viewport(0,0,cv.width,cv.height);};
+          let fogRect=null;
+          const fit=()=>{const dpr=Math.min(devicePixelRatio||1,1.25);cv.width=cv.clientWidth*dpr;cv.height=cv.clientHeight*dpr;gl2.viewport(0,0,cv.width,cv.height);fogRect=cv.getBoundingClientRect();};
           fit();
           addEventListener('resize',fit);
           fogLight = {u,gl:gl2,cv};
+          let fogClear=true, lastFog=0;
           const frame = now => {
             requestAnimationFrame(frame);
-            if (!cv.width) return;
+            if (!cv.width || document.hidden) return;
             const fogAmt = Math.min(1,weatherNow[0]*.75+weatherNow[1]*.3);
-            if (fogAmt<.02) { gl2.clearColor(0,0,0,0); gl2.clear(gl2.COLOR_BUFFER_BIT); return; }
+            if (fogAmt<.02) {
+              if (!fogClear) { gl2.clearColor(0,0,0,0); gl2.clear(gl2.COLOR_BUFFER_BIT); fogClear=true; }
+              return;
+            }
+            // Soft fog reads identically at 30fps — halves the fullscreen shader cost.
+            if (now-lastFog<32) return;
+            lastFog=now;
+            fogClear=false;
             gl2.uniform2f(u.res,cv.width,cv.height);
             gl2.uniform1f(u.time,now/1000);
             gl2.uniform1f(u.fogAmt,fogAmt);
             gl2.uniform1f(u.windK,weatherNow[3]);
             let lx=.78,ly=.22,li=0,lc=[.7,.8,1.];
-            if (envShared.beam && cv.height) {
-              const r=cv.getBoundingClientRect();
+            if (envShared.beam && cv.height && fogRect) {
+              const r=fogRect;
               lx=(envShared.beam.x-r.left)/r.width;
               ly=1-(envShared.beam.y-r.top)/r.height;
               lc=[center[0],center[1],center[2]];
@@ -352,15 +361,24 @@ function createShaderProgram(gl, vertex, fragment) {
       setInterval(measure, 900);
       for (let i=0;i<4;i++) banks.push({x:Math.random(),y:.45+Math.random()*.5,r:.22+Math.random()*.2,v:.006+Math.random()*.012,phase:Math.random()*7});
       let last = performance.now();
+      let skyClear=true;
       const loop = now => {
         requestAnimationFrame(loop);
         const dt = Math.min(60,now-last)/1000;
         last = now;
-        if (!W) return;
+        if (!W || document.hidden) return;
         const cond = weatherNow[0], frost = weatherNow[1], heat = weatherNow[2], wind = weatherNow[3];
-        cx.clearRect(0,0,W,H);
         // fog banks: broad soft masses sliding horizontally with the wind
         const foggy = Math.max(cond*.55,frost*.3);
+        // No active weather: skip all canvas work — the clear alone dirtied
+        // a full-screen composited layer every frame.
+        const skyActive = foggy>.04 || frost>.2 || heat>.25 || (bolt && now-boltAt<420);
+        if (!skyActive) {
+          if (!skyClear) { cx.clearRect(0,0,W,H); skyClear=true; flashEl.style.opacity='0'; }
+          return;
+        }
+        skyClear=false;
+        cx.clearRect(0,0,W,H);
         if (foggy>.04) {
           for (const b of banks) {
             b.x += dt*b.v*(.25+wind*2.4);
@@ -572,9 +590,12 @@ function createShaderProgram(gl, vertex, fragment) {
   }
 
   function lampColor(index) {
+    // Channels quantized in steps of 6: below the just-noticeable difference
+    // but the memoized setStyle then skips the majority of per-frame CSS
+    // gradient repaints these colors feed.
     const i = index*4;
-    return 'rgb('+Math.round(lamps[i]*255)+','+Math.round(lamps[i+1]*255)+','+
-      Math.round(lamps[i+2]*255)+')';
+    return 'rgb('+Math.round(lamps[i]*255/6)*6+','+Math.round(lamps[i+1]*255/6)*6+','+
+      Math.round(lamps[i+2]*255/6)*6+')';
   }
 
   // Chamber space uses the half-height as its unit so bubbles stay round.
@@ -4484,7 +4505,7 @@ function createShaderProgram(gl, vertex, fragment) {
       gl.bindVertexArray(null);
       return {vao,count:data.indices.length};
     }
-    const shell = meshBuffer(mesh());
+    const shell = meshBuffer(mesh(matchMedia("(pointer: coarse)").matches));
     const shades = meshBuffer(shadesMesh());
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
@@ -4726,7 +4747,7 @@ function createShaderProgram(gl, vertex, fragment) {
       }
       return {
         begin() {
-          const tier = hero ? 3 : devicePixelRatio>=2 ? 2 : Math.min(2,pacing.tier);
+          const tier = hero ? 3 : Math.max(devicePixelRatio>=2 ? 2 : 0,pacing.tier);
           if (canvas.width !== width || canvas.height !== height || allocatedTier!==tier) allocate(tier);
           if (!ready) return false;
           gl.bindFramebuffer(gl.FRAMEBUFFER,msaa);
@@ -5846,7 +5867,8 @@ function createShaderProgram(gl, vertex, fragment) {
     if (!side) return;
     // Prefer reducing glow resolution before lowering mesh resolution.
     // Retina beyond 2x costs quadruple fill-rate for detail the eye can't resolve at this size.
-    const density = Math.min(2304/side,Math.max(1.5,Math.min(devicePixelRatio,2)));
+    const maxDpr = [2,1.75,1.5,1.25][pacing.tier]||1.5;
+    const density = Math.min(2304/side,Math.max(1.25,Math.min(devicePixelRatio,maxDpr)));
     const size = Math.round(side*density);
     const bounds = getComputedStyle(canvas);
     const width = Math.round(parseFloat(bounds.width)*density);

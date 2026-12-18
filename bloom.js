@@ -5500,8 +5500,22 @@ function createShaderProgram(gl, vertex, fragment) {
     const motes = Array.from({length:64}, (_,i) => ({
       angle:i*2.399963, radius:.18+.31*((i*31)%67)/67, speed:.08+.012*(i%9)
     }));
+    let atmosphereFrame = 0;
     function atmosphere() {
+      // The readback glow pass is the heaviest CPU work per frame; the glow
+      // is low-frequency so running it at a third of the framerate is free.
+      atmosphereFrame = (atmosphereFrame+1)%3;
       const width = surface.width, height = surface.height;
+      if (atmosphereFrame) {
+        context.save();
+        context.globalCompositeOperation = 'lighter';
+        context.globalAlpha = .075;
+        context.drawImage(glow,0,0,width,height);
+        context.globalAlpha = .18;
+        context.drawImage(diffuse,0,0,width,height);
+        context.restore();
+      } else {
+      haze.clearRect(0,0,glow.width,glow.height);
       const small = Math.ceil(width/4);
       if (glow.width !== small || glow.height !== Math.ceil(height/4)) {
         glow.width = small;
@@ -5527,6 +5541,7 @@ function createShaderProgram(gl, vertex, fragment) {
       context.globalAlpha = .18;
       context.drawImage(diffuse,0,0,width,height);
       context.globalAlpha = 1;
+      }
       const cx = side*.5*(1+faceState.offset[0]);
       const cy = side*.5*(1-faceState.offset[1]);
       for (let k=0;k<8;k+=4) {
@@ -5797,7 +5812,7 @@ function createShaderProgram(gl, vertex, fragment) {
 
   function startRenderer() {
     try {
-      gl = canvas.getContext('webgl2',{alpha:true,antialias:false,powerPreference:'high-performance',preserveDrawingBuffer:true});
+      gl = canvas.getContext('webgl2',{alpha:true,antialias:false,powerPreference:'high-performance'});
       if (gl && !gl.isContextLost()) {
         paint = renderer();
         canvas.hidden = false;

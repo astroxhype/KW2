@@ -111,6 +111,7 @@ function createShaderProgram(gl, vertex, fragment) {
     {name:'Spectrum'}, {name:'Turbine'}, {name:'Pursuit'}, {name:'Reactor'},
     {name:'Ice',rgb:[84,188,255]}, {name:'Lime',rgb:[188,249,48]},
     {name:'Crimson',rgb:[255,52,36]}, {name:'Titanium',rgb:[220,231,255]},
+    {name:'Glass',rgb:[188,214,255]},
     ...["Aurora","Interceptor","Ultraviolet","Solar flare","Liquid spectrum","Neon eclipse","Electric storm","Blood moon","Adaptive RGB","Circadian","Venetian blinds","Camera flash","Light absorption"].map(name=>({name,studio:true}))
   ];
   let modeIndex = 0;
@@ -140,6 +141,7 @@ function createShaderProgram(gl, vertex, fragment) {
   const jointFlinch = new Float32Array(8);
   let rotationVelocityX = 0, rotationVelocityY = 0;
   let beamBoost = 1, amberMix = 0;
+  let glassK = 0;
   const pigmentShifted = new Float32Array(3);
   const neckMatrix = new Float32Array([1,0,0,0,1,0,0,0,1]);
   const neckState = {pitch:0,yaw:0,vp:0,vy:0};
@@ -186,6 +188,7 @@ function createShaderProgram(gl, vertex, fragment) {
       weatherTarget.wind = Math.min(1,c.wind_speed_10m/45);
     } catch {}
   })();
+  window.kenMode = i => { modeIndex = i%modes.length; lightingTime = 0; };
   window.kenWeather = (condense,frost,heat,wind) => {
     weatherTarget.condense = condense;
     weatherTarget.frost = frost;
@@ -2317,6 +2320,7 @@ function createShaderProgram(gl, vertex, fragment) {
     // Adaptive beam states: scanning and focus-lock tighten into a bright
     // spot, glances brighten slightly, boot strobes while the panel warms
     // up, and deep sleep slides the pigment toward amber parking light.
+    glassK += ((modes[modeIndex].name==='Glass'?1:0)-glassK)*(still?1:1-Math.exp(-dt/420));
     beamBoost = 1;
     if (expressionType === 3 || expressionType === 9) beamBoost = 1.45;
     else if (expressionType === 5 || expressionType === 10) beamBoost = 1.18;
@@ -3218,6 +3222,7 @@ function createShaderProgram(gl, vertex, fragment) {
     uniform float visor;
     uniform vec2 hud;
     uniform vec4 vfx,studio,optics,storm,eclipse,mechanics,weatherFx;
+    uniform float glassK;
     out vec4 color;
 
     // Rectangular studio lights reflected in the clear coat.
@@ -3738,6 +3743,14 @@ function createShaderProgram(gl, vertex, fragment) {
         spec += ggx(N,viewDir,keyDir,max(rough*.3,.045),vec3(.04))*.38*vec3(.9,.95,1.);
         base = base*.94+spec;
 
+        if (glassK>.001) {
+          // Transparent shell: the casing becomes dark tinted glass. Diffuse
+          // collapses, specular survives amplified, grazing fresnel edges
+          // light up, and the surface reads as a smoked transparent skin.
+          float fres = pow(1.-clamp(N.z,0.,1.),2.2);
+          vec3 glassSkin = base*.14+spec*1.5+vec3(.6,.78,1.)*fres*.42+led*fres*.12;
+          base = mix(base,glassSkin,glassK*.92);
+        }
       }
       if (crest>0.) {
         // Split the strip light into a cool specular core and a tinted
@@ -3780,7 +3793,7 @@ function createShaderProgram(gl, vertex, fragment) {
         float conductor = bell(radialGap-.016,max(.004,pixel))*frontPanel;
         float current = bell(pulseHead,.062)+.27*bell(pulseHead,.19);
         float activity = max(mechanics.x,mechanics.y)+step(.001,mechanics.z);
-        base += (led+.23)*conductor*current*activity*.83;
+        base += (led+.23)*conductor*current*activity*.83*(1.+2.2*glassK);
         float panelSeam = (1.-smoothstep(.0018,.0055,radialGap))*frontPanel;
         float ringSeam = max(1.-smoothstep(.0015,.0048,abs(radius-.365)),
           1.-smoothstep(.0015,.0048,abs(radius-.515)))*frontPanel;
@@ -3807,6 +3820,32 @@ function createShaderProgram(gl, vertex, fragment) {
         base += steel*(screwHighlight*.065+screwSlot*.038)*screwFront;
         float edgeWear = smoothstep(.57,.78,radius)*pow(1.-abs(N.z),1.5);
         base += steel*edgeWear*.045*(.3+.7*sky);
+        if (glassK>.001) {
+          // Gyroscope core: nested rings precessing around the heart of the
+          // machine, revealed through the transparent face. Three hoops at
+          // different phases tilt as ellipses around a glowing center mass.
+          vec2 gc = local.xy*vec2(1.,1.08);
+          float gt = vfx.y;
+          float gyro = 0.;
+          vec3 gyroCol = vec3(0.);
+          for (int ring=0; ring<3; ring++) {
+            float fr = float(ring);
+            float tilt = sin(gt*(.5+fr*.23)+fr*2.1)*.75;
+            float rr = .13+fr*.052;
+            vec2 e = vec2(gc.x,gc.y*cos(tilt)-gc.x*sin(tilt)*.4);
+            float d = abs(length(e)-rr);
+            float hoop = bell(d,.0035);
+            float spin = atan(gc.y,gc.x+.00001)*3.+gt*(2.2+fr*.9)*(fr==1.?-1.:1.);
+            float bead = .6+.4*sin(spin);
+            gyro += hoop*bead;
+            gyroCol += hoop*bead*mix(steel*vec3(.5,.62,.8),led,.35+fr*.2);
+          }
+          float hub = bell(length(gc),.02)*(.8+.2*sin(gt*3.));
+          vec3 coreGlow = (led+vec3(.35,.42,.55))*(hub*2.6+gyro*1.5)+gyroCol*2.2;
+          float centerMask = 1.-smoothstep(.21,.27,length(gc));
+          base = mix(base,base*.2+coreGlow,glassK*centerMask*.92);
+          base += coreGlow*glassK*centerMask*1.2;
+        }
       }
       if (material>0) {
         vec2 p = abs(local.xy);
@@ -3840,6 +3879,62 @@ function createShaderProgram(gl, vertex, fragment) {
             vec3 fanColor = steel*(.045+.13*blades)+vec3(.3,.34,.4)*hub*.4+steel*rim*.3;
             base = mix(base,fanColor,fanMask*.92);
             base += steel*blades*fanMask*.05;
+          }
+          // Copper stator coil behind the cap's window: wound turns with
+          // dark rotor core, like the reference electromagnetic pods.
+          if (glassK>.001) {
+            vec2 cw = vec2(across,along-.915);
+            float cr = length(cw*vec2(1.,1.35));
+            float window = (1.-smoothstep(.048,.056+pixel,cr))*glassK;
+            if (window>.001 && local.z>.12) {
+              float ca = atan(cw.y,cw.x+.00001);
+              // Wound stator turns: wires run radially, so the striation
+              // pattern is angular — individual wire bundles around the ring.
+              float wires = .55+.45*sin(ca*36.);
+              float wire2 = .8+.2*sin(ca*108.+1.7);
+              float ridges = .6+.4*smoothstep(.2,.8,.5+.5*sin(cr*240.));
+              float coilR0 = .013, coilR1 = .047;
+              float coilBand = smoothstep(coilR0,coilR0+.005,cr)*(1.-smoothstep(coilR1-.005,coilR1,cr));
+              vec3 copper = vec3(.85,.38,.13)*(.3+.7*wires*wire2)*ridges;
+              copper += vec3(1.,.75,.45)*pow(max(0.,sin(ca-2.2)),3.)*.42; // key light catch
+              copper *= .8+.2*sin(cr*900.); // lacquered wire sheen bands
+              copper += led*.05;
+              copper *= 1.+2.4*glassK; // emissive boost to read through the glass shell
+              // Rotor core spinning inside the windings.
+              float rotorR = .011;
+              float core = 1.-smoothstep(rotorR-.002,rotorR+pixel,cr);
+              float spoke = .5+.5*sin(ca*6.-phase*2.6);
+              vec3 coreCol = steel*(.06+.14*spoke)+vec3(.02,.03,.05);
+              vec3 inside = mix(copper*coilBand,coreCol,core);
+              // Dark recess behind everything, glass rim at the window edge.
+              vec3 recess = vec3(.008,.01,.014)+led*.04;
+              inside = mix(recess,inside,max(coilBand,core));
+              base = mix(base,inside,window*.96);
+              base += steel*bell(cr-.052,.004)*.4; // chrome rim
+              base += vec3(1.,.6,.3)*window*coilBand*turns*.03; // copper glow bleed
+            }
+          }
+          // Copper coolant plumbing: paired tubes snaking along the shell
+          // toward the socket, raised above the casing with specular tubes.
+          if (glassK>.001) {
+            float bend = .03*sin((along-.7)*9.4);
+            for (int side2=0; side2<2; side2++) {
+              float pc = (side2==0?-1.:1.)*(.072+bend);
+              float pd = abs(across-pc);
+              float pipeR = .0075;
+              float run = smoothstep(.69,.72,along)*(1.-smoothstep(.855,.885,along));
+              float tube = (1.-smoothstep(pipeR,pipeR+pixel*1.4,pd))*run*glassK;
+              if (tube>.001) {
+                float roundness = sqrt(max(0.,1.-(pd/pipeR)*(pd/pipeR)));
+                vec3 copperTube = vec3(.72,.33,.12)*(.22+.78*roundness);
+                copperTube += vec3(1.,.8,.5)*pow(roundness,6.)*.5;
+                copperTube += led*.04*roundness;
+                copperTube *= 1.+2.8*glassK;
+                base = mix(base,copperTube,tube*.9);
+                // pipe shadow on casing
+                base *= 1.-.3*(1.-smoothstep(pipeR,pipeR*2.6,pd))*run;
+              }
+            }
           }
         } else if (material==2) {
           int chamber=int(floor(atan(local.y,local.x+.000001)*1.273239545+8.5))%8;
@@ -4428,7 +4523,7 @@ function createShaderProgram(gl, vertex, fragment) {
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
     const locations = {};
-    for (const key of ['rotation','offset','gaze','lids','residual','lensMotor','facetDrive','charge','focus','scan','power','pigment','layer','wear','glint','shadow','hinge','visor','hud','vfx','mechanics','studio','optics','storm','eclipse','eyeFx','weatherFx']) {
+    for (const key of ['rotation','offset','gaze','lids','residual','lensMotor','facetDrive','charge','focus','scan','power','pigment','layer','wear','glint','shadow','hinge','visor','hud','vfx','mechanics','studio','optics','storm','eclipse','eyeFx','weatherFx','glassK']) {
       locations[key] = gl.getUniformLocation(program,key);
     }
     locations.palms = gl.getUniformLocation(program,'palms[0]');
@@ -4738,6 +4833,7 @@ function createShaderProgram(gl, vertex, fragment) {
       gl.uniform3fv(u.palms,palms);
       gl.uniform4fv(u.expressionLED,expressionLED);
       gl.uniform4fv(u.eyeFx,faceState.fx);
+      gl.uniform1f(u.glassK,glassK);
       gl.uniform2fv(u.residual,afterLight);
       const introLens = eyeTime < 3.29;
       const driveLens = introLens ? beat(eyeTime,.48,.83,1.58,2.03)+beat(eyeTime,2.34,2.58,2.92,3.28)

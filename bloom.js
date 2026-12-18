@@ -585,36 +585,44 @@ function createShaderProgram(gl, vertex, fragment) {
   const clampFluid=(n,limit)=>Math.max(-limit,Math.min(limit,n));
   // The opening and the text reveal share a clock. A skipped opening goes
   // straight to the interactive pose without queuing a late boot sequence.
-  // Lock, close, reopen, left/right stagger, highlight intensity and travel direction.
-  const cues=[
-    [1.30,2.14,2.42,.17,6,1],[1.60,2.27,2.50,0,9,.48],
-    [1.12,2.04,2.39,-.18,4,-.78],[.91,1.82,2.23,.23,2,1.5],
-    [1.69,2.34,2.57,0,8,-.32],[1.21,2.08,2.45,-.24,5,1.8],
-    [1.48,2.16,2.36,.12,7,-2.3],[1.06,1.94,2.40,0,4,.65],
-    [.86,2.12,2.32,-.21,10,-1.35],[1.36,1.91,2.53,.19,3,.88],
-    [1.03,2.19,2.43,0,6,-1.12]
-  ];
-  function scoreTime(t){
-    if(t<=.29||t>=3.29)return t;
-    const [a,b,c]=cues[openingID];
-    if(t<a)return .29+1.05*(t-.29)/(a-.29);
-    if(t<b)return 1.34+.87*(t-a)/(b-a);
-    if(t<c)return 2.21+.17*(t-b)/(c-b);
-    return 2.38+.91*(t-c)/(3.29-c);
+  // Per-opening flight personality: translation, rotation and zoom as the
+  // mascot glides from center stage into the corner. Ported from the original
+  // landing choreography.
+  function flightMotion(id,t){
+    const u=Math.max(0,Math.min(1,(t-1.76)/1.22));
+    const glide=u*u*u*(10+u*(-15+6*u));
+    const s=4*glide*(1-glide);
+    const n=beat(t,.63,1.29,1.43,2.13);
+    const i=Math.sin(2*Math.PI*glide)*s;
+    const l=beat(t,2.44,2.65,2.69,2.98);
+    let x=0,y=0,roll=0,yaw=0,pitch=0,zoom=0;
+    switch(id){
+      case 0: x=.64*i; y=-.52*s; roll=.24*i; yaw=.28*n; break;
+      case 1: y=-.92*n-.9*s; pitch=-.33*n+.14*l; zoom=.13*n; break;
+      case 2: x=-.84*n-.42*s; y=.5*i; roll=-.25*n+.16*s; break;
+      case 3: x=-.52*n+.72*s; y=.53*n-.36*s; yaw=-.51*n+.26*s; roll=-.22*s; break;
+      case 4: x=-.95*s; y=.42*s; pitch=.21*n-.14*l; zoom=-.085*n; break;
+      case 5: roll=2*Math.PI*ramp(t,1.25,2.61); y=-.74*s; yaw=-.24*s; break;
+      case 6: x=.74*s*Math.cos(6.28*glide); y=.74*i; roll=-.62*s; zoom=-.16*s; break;
+      case 7: yaw=1.04*n; roll=-.37*n; x=.49*s; pitch=.12*l; break;
+      case 8: x=.48*s*Math.sin(4*Math.PI*glide); roll=.3*i; yaw=-.41*i; y=-.35*s; break;
+      case 9: x=.92*s; y=-.64*s; roll=.33*s; yaw=.46*n; pitch=-.19*s; break;
+      case 10: { const f=beat(t,.93,1.12,1.16,1.39)+beat(t,1.39,1.62,1.68,2.01); zoom=.14*f; pitch=-.2*f; y=-.52*f+.24*l; break; }
+    }
+    return {glide,x,y,roll,yaw,pitch,zoom};
   }
   let eyeTime=4;
   let bootStart=-Infinity, bootAge=4, bootEyes=1, thermal=0, ventAt=-Infinity;
   const tankState=new Float32Array(32), lampMemory=new Float32Array(36);
+  // Boot eye state: x/y squeeze the aperture width per eye, z/w scale brightness.
+  const eyeStart=new Float32Array([1,1,1,1]);
+  // LED ignition sweep: x sweep progress, y flash envelope, z trailing flare.
+  const opticalCue=new Float32Array([1,0,0]);
   let shellReveal=1, hero=null;
-  function clearEyeWindow(){
-    for(const key of ['width','height','marginLeft','marginTop','transformOrigin'])canvas.style[key]='';
-  }
   function dockInstantly(){
-    clearEyeWindow();
     cameraDistance=3.6;hideAlloy();
     bootStart=-Infinity;bootAge=4;bootEyes=shellReveal=1;modelScale=.83;
     if(!hero)return;
-    hero.motion?.cancel();
     hero=null;
     bloom.classList.remove('on-stage');
     canvas.style.transform='';
@@ -626,46 +634,17 @@ function createShaderProgram(gl, vertex, fragment) {
   }
   function flyHome(t) {
     if(!hero)return;
-    if(hero.macro && t>=.36){
-      hero.macro=false;
-      clearEyeWindow();
-      if(paint){if(canvas.hidden)software.resize();else resizeBuffer();}
-    }
-    const surface=canvas.hidden ? softwareCanvas : canvas;
-    const close=1-ramp(t,.31,1.93)+.058*beat(eyeTime,.35,1.9,2.24,3.28);
+    const motion=hero.motion=flightMotion(openingID,t);
+    const a=1-motion.glide;
+    const x=hero.x*a+motion.x*hero.lift;
+    const y=hero.y*a+motion.y*hero.lift;
+    const close=1-ramp(t,.31,1.55);
     cameraDistance=3.6-1.48*close;
-    modelScale=.71+.12*ramp(t,1.2,2.92);
-    if(t<.36){
-      surface.style.transform=homeTransform(t,close);
-      return;
-    }
-    if(hero.motion && hero.motion.effect?.target!==surface){
-      hero.motion.cancel();
-      hero.motion=null;
-    }
-    if(!hero.motion && surface.animate){
-      const frames=Array.from({length:313},(_,i)=>{
-        const at=.36+i/120;
-        return {transform:homeTransform(at,1-ramp(at,.31,1.93))};
-      });
-      hero.motion=surface.animate(frames,{duration:2600,fill:'both',easing:'linear'});
-      // rAF and document.timeline share a time origin. Do not defer the flight
-      // to the first compositor tick after the reveal has finished drawing.
-      if(document.timeline?.currentTime!=null)hero.motion.startTime=bootStart+3360;
-      else hero.motion.currentTime=Math.max(0,(t-.36)*1000);
-      surface.style.transform='';
-    }
-    if(!hero.motion)surface.style.transform=homeTransform(t,close);
-  }
-  function homeTransform(t,close){
-    const u=Math.max(0,Math.min(1,(t-1.06)/1.9));
-    const glide=u*u*(3-2*u);
-    const x=hero.x*(1-glide);
-    const y=hero.y*(1-glide)-hero.lift*2.2*glide*(1-glide);
-    const grow=ramp(t,1.2,2.92);
-    const scale=(1+(hero.scale-1)*(1-glide))*(1+1.33*close)*
-      (.71+.12*glide)/(.71+.12*grow);
-    return 'translate3d('+x+'px,'+y+'px,0) scale('+scale+')';
+    const scale=(1+(hero.scale-1)*a)*(1+1.33*close)*(1+motion.zoom);
+    modelScale=.71+.12*ramp(t,2.22,2.85);
+    hero.transform = a===0 ? '' : 'translate3d('+x+'px,'+y+'px,0) scale('+scale+')';
+    const surface=canvas.hidden ? softwareCanvas : canvas;
+    surface.style.transform = hero.transform;
   }
   window.addEventListener('ken-start',event=>{
     if(reduce.matches || held)return;
@@ -673,13 +652,12 @@ function createShaderProgram(gl, vertex, fragment) {
     pickOpening();
     bootStart=event.detail;
     const box=bloom.getBoundingClientRect(),side=box.width;
-    // Full square surface starts at (14%,6%) inside the corner button.
+    // Full square surface starts centered on the eye line inside the corner button.
     const eyeLine=.5-.112*.71/(2*(1-frontSurfaceZ(.173,.112)/cameraDistance));
-    hero={eyeLine,macro:true,x:innerWidth/2-box.left-.64*side,
-      y:innerHeight/2-box.top-.06*box.height-eyeLine*side,
+    hero={x:innerWidth/2-box.left-.5*side,
+      y:innerHeight/2-box.top-eyeLine*side,
       lift:Math.min(68,innerHeight*.092),scale:Math.min(1.35,500/side,innerWidth*.94/side,innerHeight*.91/side)};
     bloom.style.setProperty('--eye-line',eyeLine*100+'%');
-    if(paint){if(canvas.hidden)software.resize();else resizeBuffer();}
     flyHome(0);
     restart();
   });
@@ -718,11 +696,12 @@ function createShaderProgram(gl, vertex, fragment) {
   function updateSystems(now,dt){
     if(reduce.matches || held) bootStart=-Infinity;
     eyeTime=Math.max(0,(now-bootStart)/1000);
-    bootAge=Math.min(4,Math.min(eyeTime,.29)+Math.max(0,eyeTime-3.29));
+    bootAge=Math.min(4,eyeTime-Math.min(2.25,Math.max(0,eyeTime-.29)));
     bootEyes=ramp(bootAge,.045,.29);
     shellReveal=ramp(bootAge,.41,1.87);
+    updateIgnition(now);
     if(hero && bootAge>=3) dockInstantly();
-    else { eyeTime=scoreTime(eyeTime); flyHome(bootAge); }
+    else flyHome(bootAge);
     if(reduce.matches){thermal=0;return;}
     // Mechanical work, taps and sustained interaction soak heat into the
     // shell. It builds on a fast curve and dissipates on a much slower one.
@@ -779,6 +758,75 @@ function createShaderProgram(gl, vertex, fragment) {
       }
     }
   }
+
+  // Per-opening lid/brightness timing during the flight home. Each pair is
+  // [close,start,open,width,flash] for the left and right eye.
+  const bootEyeCues=[
+    [[.47,.79,1.31,.49,.12],[.91,1.34,2.08,.83,.31]],
+    [[.55,1.08,1.59,.88,.23],[.77,1.35,1.99,.41,.12]],
+    [[.47,.84,1.27,.44,.15],[1.2,1.47,2.04,.52,.26]],
+    [[.61,.76,1.17,.84,.31],[.92,1.16,1.67,.41,.24]],
+    [[.52,1.16,1.86,.36,.11],[.7,1.36,2.08,.51,.19]],
+    [[1.03,1.42,2.14,.78,.16],[.46,.78,1.25,.43,.29]],
+    [[.63,.91,1.37,.74,.35],[.86,1.18,1.66,.64,.26]],
+    [[.56,1.02,1.55,.48,.14],[1.1,1.44,2.09,.88,.18]],
+    [[.72,.96,1.52,.37,.18],[.55,.91,1.81,.73,.3]],
+    [[.47,.81,1.45,.6,.27],[1.02,1.38,2.07,.34,.16]],
+    [[.54,.86,1.18,.85,.32],[.92,1.29,1.85,.7,.32]]
+  ];
+  // The eyes switch on with a per-opening signature: aperture width, lid
+  // profile and brightness flicker, over a 1.32-unit clock scaled by 1580ms.
+  function bootEyeOpen(id,e){
+    eyeStart.fill(1);
+    if(e>=1.32)return;
+    const blend=1-ramp(e,1.01,1.32);
+    for(let eye=0;eye<2;eye++){
+      let lid=ramp(e,.04,.36),width=1,glow=1;
+      switch(id){
+        case 0: width=.08+.92*ramp(e,.15,.76); lid=ramp(e,.02,.22); break;
+        case 1: lid=ramp(e,.04,.65); glow=.36+.64*ramp(e,.11,.56)+.48*beat(e,.36,.56,.64,.96); break;
+        case 2: lid=ramp(e-eye*.28,.03,.53); break;
+        case 3: lid=.34*ramp(e,.04,.17)+.66*ramp(e,.45,.54); width=.24+.76*ramp(e-eye*.13,.17,.32); break;
+        case 4: lid=.14*ramp(e,.02,.15)+.86*ramp(e,.32,1.01); break;
+        case 5: lid=ramp(e-(1-eye)*.32,.04,.25)*(1-eye*.84*beat(e,.55,.68,.71,.9)); break;
+        case 6: width=.62+.38*ramp(e,.55,.93)+.29*Math.sin(9*e+eye*Math.PI)*beat(e,.05,.24,.48,.72); lid=ramp(e,.03,.22); break;
+        case 7: lid=ramp(e,.05,.19)*(1-beat(e,.39,.5,.56,.92)); break;
+        case 8: lid=ramp(e,.02,.19); glow=1-.76*beat(e,.2,.26,.31,.39)-.58*beat(e,.46,.52,.55,.63); break;
+        case 9: width=.1+.9*ramp(e-eye*.26,.03,.45); lid=.95*ramp(e,.05,.24)*(1-.68*beat(e,.28,.46,.49,.81)); break;
+        case 10: { const r=beat(e,.1,.23,.27,.43)+beat(e,.47,.59,.63,.82); lid=ramp(e,.02,.15)*(.42+.58*r+.58*ramp(e,.82,1)); glow=.62+.67*r+.38*ramp(e,.82,1); break; }
+      }
+      faceState.lids[eye]+=(lid-faceState.lids[eye])*blend;
+      eyeStart[eye]=1+(Math.min(1,width)-1)*blend;
+      eyeStart[eye+2]=1+(glow-1)*blend;
+    }
+  }
+  // Lid pulses and the gaze sweep while he flies home.
+  function bootEyeFlight(id,e){
+    const cue=bootEyeCues[id];
+    if(!cue||e>=2.52)return;
+    const sign=id%2?-1:1;
+    const settle=beat(e,1.72,2.08,2.28,2.52);
+    for(let eye=0;eye<2;eye++){
+      const [r,h,c,m,g]=cue[eye];
+      const v=beat(e,r,h,c,Math.min(2.4,c+.31));
+      faceState.lids[eye]+=(m-faceState.lids[eye])*v;
+      faceState.lids[eye]+=(.82-faceState.lids[eye])*settle;
+      eyeStart[eye+2]*=1+g*v;
+    }
+    const sweep=beat(e,.83,1.05,2.21,2.42);
+    faceState.gaze[0]+=sign*.2*sweep;
+    if(sweep>0)faceState.scan=sign*(2.6*ramp(e,1.01,2.25)-1.3);
+  }
+  // LED ignition sweep clock, per-opening tempo.
+  function updateIgnition(now){
+    const e=reduce.matches?4:hero?(now-bootStart)/1000:4;
+    const tempo=[.72,.93,1.16,.55,1.05,.88,.96,.68,.62,1.12,.74][openingID]||.8;
+    const o=e/tempo;
+    opticalCue[0]=ramp(o,0,1);
+    opticalCue[1]=beat(o,0,.13,.78,1);
+    opticalCue[2]=beat(o,.72,.94,1,1.31);
+  }
+
   function startupPose(){
     if(bootAge>=3) return;
     const t=bootAge,release=ramp(t,1.94,2.94);
@@ -797,42 +845,8 @@ function createShaderProgram(gl, vertex, fragment) {
       faceState.lids[j]=bootEyes*(1-.34*beat(t,.92,1.31,1.42,1.82)+(faceState.lids[j]-1)*release);
     }
     faceState.offset[1]-=.028*settle;
-    if(eyeTime<3.29){
-      const e=eyeTime;
-      const turn=beat(e,.48,1.13,1.29,1.98)-.77*beat(e,1.42,1.95,2.11,2.87);
-      const s=beat(e,.36,1.14,1.35,2.16), lock=beat(e,2.35,2.68,2.74,3.28);
-      const arc=beat(e,.31,.84,1.75,2.2), theta=(e-.4)*3.68;
-      const pulse=beat(e,.45,.76,.8,1.06)+beat(e,1.1,1.37,1.43,1.94);
-      let x=turn,y=0,z=-.26*turn;
-      switch(openingID){
-        case 0: y=.45*Math.sin(theta)*arc;break;
-        case 1: x=0;y=1.18*s-.55*lock;z=0;break;
-        case 2: x=-turn;y=.8*arc*Math.cos(theta);z=.83*turn;break;
-        case 3: x=beat(e,.39,.66,1.2,1.48)-beat(e,1.28,1.51,1.86,2.14);z=.52*x;y=-lock;break;
-        case 4: x=.22*s;y=-1.23*s;z=-.55*s;break;
-        case 5: x=-.85*turn;y=.6*pulse;z=1.23*turn;break;
-        case 6: x=arc*Math.cos(theta);y=arc*Math.sin(theta);z=1.25*y;break;
-        case 7: x=0;y=.76*pulse;z=beat(e,.5,.91,1.1,1.47)-beat(e,1.22,1.57,1.79,2.08);break;
-        case 8: x=beat(e,.52,.72,.83,1.04)-beat(e,1.08,1.29,1.62,1.86);z=-x;y=-pulse;break;
-        case 9: x=-s+.55*lock;y=.85*arc*Math.sin(theta*.65);z=.54*s;break;
-        case 10: x=.33*turn;y=-pulse+lock;z=.35*turn;break;
-      }
-      faceState.tilt[0]+=.18*x;
-      faceState.tilt[2]+=.14*z;
-      faceState.tilt[1]+=.125*y+.095*beat(e,1.99,2.34,2.44,3.04);
-      faceState.gaze[0]=.48*x;
-      faceState.gaze[1]=-.35*y;
-      const stagger=cues[openingID][3];
-      for(let j=0;j<2;j++){
-        const delay=Math.max(0,(j?1:-1)*stagger);
-        const lag=(openingID===3||openingID===5||openingID===9)?delay*.52:0;
-        faceState.lids[j]=ramp(e,.055+delay,.38+delay)*(1-beat(e,2.05-lag,2.21-lag,2.38+lag,2.62+lag));
-      }
-    }
     faceState.charge*=release;
     faceState.focus*=release;
-    faceState.charge+=.52*beat(eyeTime,2.38,2.65,2.71,3.26);
-    faceState.focus+=.63*beat(eyeTime,.75,1.13,1.65,2.12);
     faceState.power=bootEyes*(1.18+(faceState.power-1.18)*ramp(t,.54,1.31));
   }
   const moodColors={knock:[1,.07,.032],copy:[.12,1,.47],sleep:[.63,.48,1]};
@@ -2297,6 +2311,15 @@ function createShaderProgram(gl, vertex, fragment) {
       faceState.offset[1] += sleepBlend*(.018*breath-.024);
     }
     startupPose();
+    if(hero){
+      bootEyeOpen(openingID,(now-bootStart)/1580);
+      bootEyeFlight(openingID,(now-bootStart)/1000);
+      if(hero.motion){
+        faceState.tilt[0]+=hero.motion.yaw;
+        faceState.tilt[1]+=hero.motion.pitch;
+        faceState.tilt[2]+=hero.motion.roll;
+      }
+    } else bootEyeOpen(0,4);
     performAct(now);
     sleepPose(now);
     wakePose(now);
@@ -2436,7 +2459,7 @@ function createShaderProgram(gl, vertex, fragment) {
       alloy.style.display='block';wasVisible=true;
     }
     const size=alloy.width,half=size*.5,r=rotation;
-    alloy.style.transform=intro?homeTransform(bootAge,1-ramp(bootAge,.31,1.93)):'';
+    alloy.style.transform=intro?(hero.transform||''):'';
     spray.clearRect(0,0,size,size);
     if(dt>pacing.interval*1.4)quality=Math.max(.24,quality-.08);
     else if(dt<pacing.interval*1.14)quality=Math.min(1,quality+.012);
@@ -3113,6 +3136,8 @@ function createShaderProgram(gl, vertex, fragment) {
     uniform vec3 lensMotor;
     uniform vec2 facetDrive;
     uniform vec4 expressionLED;
+    uniform vec3 opticalCue;
+    uniform vec4 eyeStart;
     uniform vec4 eyeFx;
     uniform float sleepShade;
     uniform float shellReveal;
@@ -3239,6 +3264,24 @@ function createShaderProgram(gl, vertex, fragment) {
       return 1.-smoothstep(1.2,3.4+min(3.,px*750.),d);
     }
 
+    // Per-opening scan order of the LED ignition sweep across the eye panel.
+    float ignitionOrder(int style,float x,float y,float side){
+      switch(style){
+      case 0: return .72*abs(x)+.28*abs(y);
+      case 1: return 1.-sqrt(.55*x*x+.45*y*y);
+      case 2: return .5+.29*y+.18*sin(4.*x+side);
+      case 3: return .5+.36*x*side-.14*y;
+      case 4: return .72*abs(y)+.28*abs(x);
+      case 5: return .5-.32*x+.16*sin(4.*y+2.*x);
+      case 6: return .49+.25*sin(5.*x+3.*y)+.24*abs(x);
+      case 7: return 1.-max(abs(x),abs(y));
+      case 8: return .56*abs(x)+.31*abs(sin(8.*x+side))+.13*y;
+      case 9: return .5+.38*x+.12*y*y;
+      case 10: return abs(abs(x)-.48)*1.45+.24*abs(y);
+      }
+      return 0.;
+    }
+
     vec3 lenses(vec3 metal, vec2 p, float pixel, bool showHousing, bool throughLens) {
       float side = sign(p.x);
       float opening = mix(lids.x,lids.y,smoothstep(-.038,.038,p.x));
@@ -3286,6 +3329,9 @@ function createShaderProgram(gl, vertex, fragment) {
         slot += field.xy*eyeFx.z*vec2(.055,.038);
         rippleGlow = smoothstep(.012,.16,length(field.xy)+abs(field.z)*.55)*eyeFx.z;
       }
+      // Boot ignition: the aperture widens from a slit as the panel powers up.
+      float startWidth = side<0. ? eyeStart.x : eyeStart.y;
+      slot.x /= max(.05,startWidth);
       // Fixed continuous light guide behind the moving cover.
       float corner = throughLens ? .005 : .021;
       vec2 halfSize = throughLens ? vec2(.083*(1.-.22*focus)+corner,.014) :
@@ -3311,7 +3357,7 @@ function createShaderProgram(gl, vertex, fragment) {
         lens=mix(lens,markDistance(vec2(q.x*side,q.y)),glyph);
       }
       float energy = transmission*smoothstep(.01,.46,opening)*(.92+.65*charge);
-      energy *= power*(1.+.38*heartbeat+.24*rippleGlow);
+      energy *= power*(side<0. ? eyeStart.z : eyeStart.w)*(1.+.38*heartbeat+.24*rippleGlow);
 
       float glow = exp(-max(lens,0.)*20.)*power*(1.+.58*heartbeat+.28*rippleGlow);
       vec3 core = mix(pigment,vec3(1.),.37-.14*drive.x+.39*charge+.15*focus);
@@ -3336,6 +3382,20 @@ function createShaderProgram(gl, vertex, fragment) {
       metal += core*energy*lit*matrix*scanTexture*(throughLens ? .82+.17*drive.x : 1.);
       metal += vec3(1.)*band*(throughLens ? 0. : .6)*energy*lit;
       if (!throughLens) {
+        // Boot ignition sweep: a bright front scans across the panel in the
+        // opening's own order, flashing the housing as it passes.
+        if (opticalCue.x<1. && housingD<.01) {
+          vec2 uv = clamp(q/vec2(.086,.031),-1.,1.);
+          float order = clamp(ignitionOrder(openingID,uv.x,uv.y,side),0.,1.);
+          float front = 1.24*opticalCue.x-.12-order;
+          float width = max(.048,pixel*10.);
+          float flash = bell(front,width)*opticalCue.y;
+          float blade = 1.-smoothstep(.0,.006,lens);
+          metal += mix(pigment,vec3(1.),.74)*flash*blade;
+          energy *= .16+.84*smoothstep(-.11,.11,front);
+        }
+        float bootFlare = bell(q.y,max(.0018,pixel))*bell(q.x,.124);
+        metal += mix(pigment,vec3(1.),.38)*bootFlare*.38*opticalCue.z;
         // Anamorphic flare: a horizontal streak compressed vertically,
         // blue-shifted like real cylindrical-lens bloom, running past the
         // housing edges only while the emitter is bright.
@@ -4436,6 +4496,8 @@ function createShaderProgram(gl, vertex, fragment) {
     locations.joints = gl.getUniformLocation(program,'joints[0]');
     locations.neckRot = gl.getUniformLocation(program,'neckRot');
     locations.expressionLED = gl.getUniformLocation(program,'expressionLED');
+    locations.opticalCue = gl.getUniformLocation(program,'opticalCue');
+    locations.eyeStart = gl.getUniformLocation(program,'eyeStart');
     locations.sleepShade=gl.getUniformLocation(program,'sleepShade');
     for(const key of ['openingID','edgeA','edgeB'])locations[key]=gl.getUniformLocation(program,key);
     locations.shellReveal=gl.getUniformLocation(program,'shellReveal');
@@ -4738,6 +4800,8 @@ function createShaderProgram(gl, vertex, fragment) {
       gl.viewport(...sceneViewport);
       gl.uniform3fv(u.palms,palms);
       gl.uniform4fv(u.expressionLED,expressionLED);
+      gl.uniform3fv(u.opticalCue,opticalCue);
+      gl.uniform4fv(u.eyeStart,eyeStart);
       gl.uniform4fv(u.eyeFx,faceState.fx);
       gl.uniform2fv(u.residual,afterLight);
       const introLens = eyeTime < 3.29;
@@ -4745,8 +4809,7 @@ function createShaderProgram(gl, vertex, fragment) {
         : ramp(Math.max(faceState.focus,faceState.fx[0]),.14,.88);
       const lockLens = introLens ? (eyeTime<2.2 ? ramp(eyeTime,.62,1.34) : ramp(eyeTime,2.36,2.73)) : driveLens;
       const snapLens = introLens ? beat(eyeTime,1.22,1.34,1.37,1.59)+beat(eyeTime,2.64,2.73,2.79,3.04) : 0;
-      const motif=cues[openingID];
-      gl.uniform2f(u.facetDrive,introLens?.38+.035*motif[4]:.6,introLens?Math.sign(motif[5]):1);
+      gl.uniform2f(u.facetDrive,introLens?.38:.6,1);
       gl.uniform3f(u.lensMotor,reduce.matches?0:driveLens,lockLens,snapLens);
       gl.uniform2f(u.lids,1-shutter[0],1-shutter[1]);
       gl.uniform2fv(u.gaze,faceState.gaze);
@@ -5778,22 +5841,6 @@ function createShaderProgram(gl, vertex, fragment) {
     // portion. This saves multisample memory without upscaling the silhouette.
     const side = bloom.getBoundingClientRect().width;
     if (!side) return;
-    // One allocation throughout the intro. Crop the eye shot via the viewport.
-    if(hero){
-      const density=Math.min(2,Math.max(1.5,devicePixelRatio));
-      const projection=Math.ceil(Math.min(1512,side*hero.scale*2.42*density));
-      const w=projection-2*Math.floor(projection*.16),h=w;
-      const full=hero.macro?projection:w;
-      const dx=(full-w)/2,dy=dx,unit=side/full;
-      Object.assign(canvas.style,{width:w*unit+'px',height:h*unit+'px',
-        marginLeft:dx*unit+'px',marginTop:dy*unit+'px',
-        transformOrigin:'50% '+(hero.eyeLine*side-dy*unit)+'px'});
-      if(canvas.width!==w)canvas.width=w;
-      if(canvas.height!==h)canvas.height=h;
-      sceneViewport.splice(0,4,-dx,-dy,full,full);
-      gl.viewport(...sceneViewport);
-      return;
-    }
     // Prefer reducing glow resolution before lowering mesh resolution.
     // Retina beyond 2x costs quadruple fill-rate for detail the eye can't resolve at this size.
     const density = Math.min(2304/side,Math.max(1.5,Math.min(devicePixelRatio,2)));

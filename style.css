@@ -245,7 +245,7 @@ section h2 {
 @keyframes flash { to { background-position: -15% 0; } }
 
 @media screen {
-  .opening :is(main, #bloom, .light) { animation: wait-for-opening 2s step-end; }
+  .opening :is(main, #bloom, .light) { visibility: hidden; }
   .arriving main::before {
     content: "";
     position: fixed;
@@ -264,7 +264,7 @@ section h2 {
     width:var(--size);height:var(--size);transform-origin:50% var(--eye-line,45%);
     will-change:transform;
   }
-  .arriving .spark {animation:emblem .55s 2.09s cubic-bezier(.2,.82,.25,1) backwards}
+  .arriving .spark {animation:emblem .55s 5.57s cubic-bezier(.2,.82,.25,1) backwards}
   .arriving .ink {
     mask-image: linear-gradient(135deg, black 47%, transparent 53%);
     mask-size: 300% 300%;
@@ -274,14 +274,14 @@ section h2 {
   #sound { --enter: 2.63s; }
   .email, .socials { --enter: 2.85s; }
   .arriving :is(#sound, .email, .socials) {
-    animation: wait-for-opening var(--enter) step-end;
+    animation: wait-for-opening calc(var(--enter) + 3.48s) step-end;
   }
   .arriving :is(.wave, #copy) {
-    animation: fit .33s var(--enter) cubic-bezier(.22,.72,.32,1.3) backwards;
+    animation: fit .33s calc(var(--enter) + 3.48s) cubic-bezier(.22,.72,.32,1.3) backwards;
   }
-  .arriving .signature path { animation: write .63s 2.86s ease-out backwards; }
-  .arriving .signature path + path { animation-delay: 3.03s; }
-  .arriving .light { animation: dim .94s 1.91s both; }
+  .arriving .signature path { animation: write .63s 6.34s ease-out backwards; }
+  .arriving .signature path + path { animation-delay: 6.51s; }
+  .arriving .light { animation: dim .94s 5.30s both; }
   .arriving #bloom { animation: wait-for-opening .045s step-end; }
 }
 .filaments {
@@ -395,7 +395,7 @@ section h2 {
 #copyArrow {width:21px;height:27px}
 
 
-.arriving #gravity{animation:wait-for-opening 2.63s step-end}
+.arriving #gravity{animation:wait-for-opening 5.30s step-end}
 .arriving main::before{display:none}
 
 .socials {display:flex;flex-wrap:wrap;gap:0 22px;margin-top:5px;font-size:14px}

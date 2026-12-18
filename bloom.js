@@ -873,6 +873,7 @@ function createShaderProgram(gl, vertex, fragment) {
       if(deck[0]===last)[deck[0],deck[1]]=[deck[1],deck[0]];
     }
     openingID=deck.shift();
+    window.kenOpening=openingID;
     try{localStorage.setItem(key,JSON.stringify({last:openingID,deck}))}catch{}
     const style=openings[openingID];
     entryTheme=style;

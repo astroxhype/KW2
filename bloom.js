@@ -5787,7 +5787,10 @@ function createShaderProgram(gl, vertex, fragment) {
     if(hero)flyHome(bootAge);
   }
 
-  const frameInterval=1000/120;
+  // Cap at 60fps: on 120Hz ProMotion displays rAF otherwise fires at 120Hz
+  // and the entire shader chain renders twice as often — the main source of
+  // heat — for motion fluidity the eye can't distinguish at this size.
+  const frameInterval=1000/60;
   let nextRender=0;
   let renderInterval=frameInterval;
   function frameDue(now){

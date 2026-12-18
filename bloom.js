@@ -5779,7 +5779,7 @@ function createShaderProgram(gl, vertex, fragment) {
     if (!side) return;
     // One allocation throughout the intro. Crop the eye shot via the viewport.
     if(hero){
-      const density=Math.min(2.2,Math.max(1.5,devicePixelRatio));
+      const density=Math.min(2,Math.max(1.5,devicePixelRatio));
       const projection=Math.ceil(Math.min(1512,side*hero.scale*2.42*density));
       const w=projection-2*Math.floor(projection*.16),h=w;
       const full=hero.macro?projection:w;
@@ -5794,7 +5794,8 @@ function createShaderProgram(gl, vertex, fragment) {
       return;
     }
     // Prefer reducing glow resolution before lowering mesh resolution.
-    const density = Math.min(2304/side,Math.max(1.5,devicePixelRatio));
+    // Retina beyond 2x costs quadruple fill-rate for detail the eye can't resolve at this size.
+    const density = Math.min(2304/side,Math.max(1.5,Math.min(devicePixelRatio,2)));
     const size = Math.round(side*density);
     const bounds = getComputedStyle(canvas);
     const width = Math.round(parseFloat(bounds.width)*density);

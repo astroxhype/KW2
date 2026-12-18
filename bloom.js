@@ -135,6 +135,10 @@ function createShaderProgram(gl, vertex, fragment) {
   const drive = new Float32Array(3);
   const axes = Array.from({length:8},(_,i) => [Math.cos(i*Math.PI/4),Math.sin(i*Math.PI/4)]);
   const collars = new Float32Array(8*2);
+  const joints = new Float32Array(8*4);
+  const jointVel = new Float32Array(8*2);
+  const jointFlinch = new Float32Array(8);
+  let rotationVelocityX = 0, rotationVelocityY = 0;
   const collarVelocity = new Float32Array(8);
   const actuators = new Float32Array(8*4);
   const travel = new Float32Array(8);
@@ -1282,6 +1286,32 @@ function createShaderProgram(gl, vertex, fragment) {
       motorAngles[i] += dt*.001*(1-doze)*(.46+.82*mechanics[0]+.71*Math.abs(v));
       collars[i*2+1] = motorAngles[i]+i*Math.PI/4+turn+p*16;
       collarVelocity[i] = speed;
+      // Skeletal joints: extension splays the pod outward on its socket,
+      // sleep droops it, taps and impacts knock it. Inertia makes the heavy
+      // shell lag the chassis, so pods swing after sharp head movement.
+      const wake = 1-doze;
+      const splay = .34*(p/.17)*wake;
+      const droop = .22*doze;
+      const flinch = jointFlinch[i];
+      jointFlinch[i] *= Math.exp(-dt*.004);
+      const jTarget = splay+droop-flinch*.5;
+      let jv = jointVel[i*2], ja = joints[i*4];
+      for (let step=0; step<steps; step++) {
+        jv += ((jTarget-ja)*260-jv*13)*h;
+        ja += jv*h;
+      }
+      jointVel[i*2] = jv;
+      joints[i*4] = ja*(.6+.4*Math.cos(i*2.4));
+      // Out-of-plane hinge: pods pitch under acceleration and nod with the
+      // head's rotation velocity, like counterweighted masses.
+      const hingeTarget = clampFluid((rotationVelocityY*x-rotationVelocityX*y)*.4,-.3)+jointFlinch[i]*.3*Math.sin(i*2.4);
+      let hv = jointVel[i*2+1], ha = joints[i*4+1];
+      for (let step=0; step<steps; step++) {
+        hv += ((hingeTarget-ha)*180-hv*11)*h;
+        ha += hv*h;
+      }
+      jointVel[i*2+1] = hv;
+      joints[i*4+1] = ha;
       actuators[slot] = x*p;
       actuators[slot+1] = y*p;
       const chase = .5+.5*Math.cos(collars[i*2+1]);
@@ -2558,7 +2588,13 @@ function createShaderProgram(gl, vertex, fragment) {
     rotation[6] = e*b-f*d*a;
     rotation[7] = f*b+e*d*a;
     rotation[8] = c*a;
+    // Finite-difference rotation velocity feeds the joint hinge lag.
+    rotationVelocityX += ((pitch-prevTiltX)*60-rotationVelocityX)*.3;
+    rotationVelocityY += ((yaw-prevTiltY)*60-rotationVelocityY)*.3;
+    prevTiltX = pitch;
+    prevTiltY = yaw;
   }
+  let prevTiltX = 0, prevTiltY = 0;
 
   function projectMascotPoint(out,x,y,z,rect=(canvas.hidden?softwareCanvas:canvas).getBoundingClientRect(),side=bloom.getBoundingClientRect().width) {
     const r = rotation;
@@ -2844,8 +2880,10 @@ function createShaderProgram(gl, vertex, fragment) {
     uniform vec4 actuators[8];
     uniform vec3 palms[2];
     uniform vec2 collars[8];
+    uniform vec4 joints[8];
     flat out float phase;
     flat out int material;
+    flat out vec2 jointXY;
     out vec2 pressure;
     uniform mat3 rotation;
     uniform vec2 offset;
@@ -2873,6 +2911,37 @@ function createShaderProgram(gl, vertex, fragment) {
       phase = collars[sector].y;
       vec3 bent = position;
       vec3 surface = normalize(normal);
+      jointXY = vec2(0.);
+      // Skeletal joints: every pod rotates around its socket pivot — a planar
+      // swing about the face normal plus a hinge toward/away from the viewer.
+      // The coolant chamber inherits a fraction of the swing since it bridges
+      // the socket and the moving cap.
+      if (layer < .5 && material > 0) {
+        float secAngle = float(sector)*.785398163;
+        vec2 secDir = vec2(cos(secAngle),sin(secAngle));
+        vec2 tangent = vec2(-secDir.y,secDir.x);
+        vec4 joint = joints[sector];
+        jointXY = joint.xy;
+        float share = material==2 ? .45 : 1.;
+        float swing = joint.x*share, hinge2 = joint.y*share;
+        vec2 pivot = secDir*.62;
+        vec2 rel = bent.xy-pivot;
+        float cs = cos(swing), sn = sin(swing);
+        bent.xy = pivot+vec2(rel.x*cs-rel.y*sn,rel.x*sn+rel.y*cs);
+        surface.xy = vec2(surface.x*cs-surface.y*sn,surface.x*sn+surface.y*cs);
+        // Hinge: rotation in the plane spanned by the sector direction and z.
+        float rad = dot(bent.xy-pivot,secDir);
+        float zoff = bent.z;
+        float ch = cos(hinge2), sh = sin(hinge2);
+        float rad2 = rad*ch-zoff*sh;
+        bent.z = rad*sh+zoff*ch;
+        bent.xy = pivot+tangent*dot(bent.xy-pivot,tangent)+secDir*rad2;
+        float snr = dot(surface.xy,secDir);
+        float snt = dot(surface.xy,tangent);
+        float snr2 = snr*ch-surface.z*sh;
+        surface.z = snr*sh+surface.z*ch;
+        surface.xy = secDir*snr2+tangent*snt;
+      }
       if (layer > .5) {
         // Each temple follows the travel of its adjacent chrome tip.
         pressure = actuators[position.x<0. ? 4 : 0].zw;
@@ -2931,6 +3000,7 @@ function createShaderProgram(gl, vertex, fragment) {
     in vec3 local;
     in vec4 lamp;
     flat in int material;
+    flat in vec2 jointXY;
     flat in float phase;
     in vec2 pressure;
     uniform mat3 rotation;
@@ -3648,6 +3718,23 @@ function createShaderProgram(gl, vertex, fragment) {
           float transmission=(1.-.61*smoothstep(.69,.98,abs(u)))*(1.-.78*smoothstep(.75,.96,abs(v)));
           base=liquidColor*transmission+.19*base+vec3(glass);
           base += vec3(1.,.3,.08)*tank.z*.12*transmission;
+          // Gimbal rings carry the joint: two orthogonal hoops that rotate
+          // with the socket swing and hinge, visible behind the glass.
+          if (open>.001) {
+            vec2 gv = vec2(lateral,along-.765);
+            float gr = length(gv);
+            float ga = atan(gv.y,gv.x+.00001);
+            float ringR = .052;
+            float swingA = jointXY.x*2.2, hingeA = jointXY.y*2.2;
+            float plane1 = sin(ga*2.-swingA*3.);
+            float hoop1 = (1.-smoothstep(.004,.009+pixel,abs(gr-ringR)))*smoothstep(.25,.75,plane1);
+            float plane2 = sin(ga*2.+1.57+hingeA*3.);
+            float hoop2 = (1.-smoothstep(.003,.008+pixel,abs(gr-ringR*.82)))*smoothstep(.2,.8,plane2);
+            vec3 gimbalMetal = steel*(.3+.4*bell(gr-ringR,.003));
+            float gy = max(hoop1,hoop2*.85)*open;
+            base = mix(base,gimbalMetal+led*.12,gy*.55);
+            base += steel*gy*.14;
+          }
           // Paired telescoping rods and a toothed rotor behind the chamber glass.
           if (local.z>.05 && open>.001) {
             float rod = abs(abs(lateral)-.084);
@@ -4063,6 +4150,7 @@ function createShaderProgram(gl, vertex, fragment) {
 
   function applyImpactImpulse() {
     impactTime = performance.now();
+    for (let fi=0;fi<8;fi++) jointFlinch[fi] = Math.min(1,.5+Math.random()*.6);
     triggerSweep(impactTime);
     disturb(-.36,.15,.46);
     disturb(.36,.15,.46);
@@ -4154,6 +4242,7 @@ function createShaderProgram(gl, vertex, fragment) {
       locations[key] = gl.getUniformLocation(program,key);
     }
     locations.palms = gl.getUniformLocation(program,'palms[0]');
+    locations.joints = gl.getUniformLocation(program,'joints[0]');
     locations.expressionLED = gl.getUniformLocation(program,'expressionLED');
     locations.sleepShade=gl.getUniformLocation(program,'sleepShade');
     for(const key of ['openingID','edgeA','edgeB'])locations[key]=gl.getUniformLocation(program,key);
@@ -4476,6 +4565,7 @@ function createShaderProgram(gl, vertex, fragment) {
       gl.uniformMatrix3fv(u.rotation,false,rotation);
       gl.uniform2fv(u.offset,faceState.offset);
       gl.uniform2fv(u.collars,collars);
+      gl.uniform4fv(u.joints,joints);
       gl.uniform4fv(u.actuators,actuators);
       gl.uniform4fv(u.weatherFx,weatherNow);
       gl.uniform1i(u.liquid,liquid);
@@ -5854,6 +5944,7 @@ function createShaderProgram(gl, vertex, fragment) {
     modeIndex = (modeIndex+1) % modes.length;
     lightingTime = 0;
     lastTap = performance.now();
+    for (let fi=0;fi<8;fi++) jointFlinch[fi] = Math.min(1,jointFlinch[fi]+.4+Math.random()*.4);
     triggerSweep(lastTap);
     noteInput(lastTap);
     bloom.setAttribute('aria-label',modes[modeIndex].name+' lighting. Tap to change RGB mode, hold to open the chrome tips, or drag to rotate.');

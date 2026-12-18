@@ -3841,6 +3841,60 @@ function createShaderProgram(gl, vertex, fragment) {
             base = mix(base,fanColor,fanMask*.92);
             base += steel*blades*fanMask*.05;
           }
+          // Copper stator coil behind the cap's window: wound turns with
+          // dark rotor core, like the reference electromagnetic pods.
+          {
+            vec2 cw = vec2(across,along-.915);
+            float cr = length(cw*vec2(1.,1.35));
+            float window = 1.-smoothstep(.048,.056+pixel,cr);
+            if (window>.001 && local.z>.12) {
+              float ca = atan(cw.y,cw.x+.00001);
+              // Wound stator turns: wires run radially, so the striation
+              // pattern is angular — individual wire bundles around the ring.
+              float wires = .55+.45*sin(ca*36.);
+              float wire2 = .8+.2*sin(ca*108.+1.7);
+              float ridges = .6+.4*smoothstep(.2,.8,.5+.5*sin(cr*240.));
+              float coilR0 = .013, coilR1 = .047;
+              float coilBand = smoothstep(coilR0,coilR0+.005,cr)*(1.-smoothstep(coilR1-.005,coilR1,cr));
+              vec3 copper = vec3(.85,.38,.13)*(.3+.7*wires*wire2)*ridges;
+              copper += vec3(1.,.75,.45)*pow(max(0.,sin(ca-2.2)),3.)*.42; // key light catch
+              copper *= .8+.2*sin(cr*900.); // lacquered wire sheen bands
+              copper += led*.05;
+              // Rotor core spinning inside the windings.
+              float rotorR = .011;
+              float core = 1.-smoothstep(rotorR-.002,rotorR+pixel,cr);
+              float spoke = .5+.5*sin(ca*6.-phase*2.6);
+              vec3 coreCol = steel*(.06+.14*spoke)+vec3(.02,.03,.05);
+              vec3 inside = mix(copper*coilBand,coreCol,core);
+              // Dark recess behind everything, glass rim at the window edge.
+              vec3 recess = vec3(.008,.01,.014)+led*.04;
+              inside = mix(recess,inside,max(coilBand,core));
+              base = mix(base,inside,window*.96);
+              base += steel*bell(cr-.052,.004)*.4; // chrome rim
+              base += vec3(1.,.6,.3)*window*coilBand*turns*.03; // copper glow bleed
+            }
+          }
+          // Copper coolant plumbing: paired tubes snaking along the shell
+          // toward the socket, raised above the casing with specular tubes.
+          {
+            float bend = .03*sin((along-.7)*9.4);
+            for (int side2=0; side2<2; side2++) {
+              float pc = (side2==0?-1.:1.)*(.072+bend);
+              float pd = abs(across-pc);
+              float pipeR = .0075;
+              float run = smoothstep(.69,.72,along)*(1.-smoothstep(.855,.885,along));
+              float tube = (1.-smoothstep(pipeR,pipeR+pixel*1.4,pd))*run;
+              if (tube>.001) {
+                float roundness = sqrt(max(0.,1.-(pd/pipeR)*(pd/pipeR)));
+                vec3 copperTube = vec3(.72,.33,.12)*(.22+.78*roundness);
+                copperTube += vec3(1.,.8,.5)*pow(roundness,6.)*.5;
+                copperTube += led*.04*roundness;
+                base = mix(base,copperTube,tube*.9);
+                // pipe shadow on casing
+                base *= 1.-.3*(1.-smoothstep(pipeR,pipeR*2.6,pd))*run;
+              }
+            }
+          }
         } else if (material==2) {
           int chamber=int(floor(atan(local.y,local.x+.000001)*1.273239545+8.5))%8;
           float angle=float(chamber)*.785398163;

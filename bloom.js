@@ -672,13 +672,20 @@ function createShaderProgram(gl, vertex, fragment) {
     bloom.classList.add('on-stage');
     pickOpening();
     bootStart=event.detail;
-    const box=bloom.getBoundingClientRect(),side=box.width;
-    // Full square surface starts centered on the eye line inside the corner button.
+    const side=bloom.getBoundingClientRect().width;
+    // Full square surface starts centered on the eye line. Unlike the reference
+    // layout, this canvas is inset within the corner button — measure the
+    // canvas itself (after the on-stage class reflows it) rather than the button.
     const eyeLine=.5-.112*.71/(2*(1-frontSurfaceZ(.173,.112)/cameraDistance));
-    hero={x:innerWidth/2-box.left-.5*side,
-      y:innerHeight/2-box.top-eyeLine*side,
-      lift:Math.min(68,innerHeight*.092),scale:Math.min(1.35,500/side,innerWidth*.94/side,innerHeight*.91/side)};
     bloom.style.setProperty('--eye-line',eyeLine*100+'%');
+    const stage=(canvas.hidden?softwareCanvas:canvas).getBoundingClientRect();
+    hero={x:innerWidth/2-stage.left-.5*stage.width,
+      y:innerHeight/2-stage.top-eyeLine*stage.height,
+      lift:Math.min(68,innerHeight*.092),scale:Math.min(1.35,500/side,innerWidth*.94/side,innerHeight*.91/side)};
+    // The docked canvas is rectangular; the on-stage canvas is square. Reallocate
+    // the backing store for the new aspect or the render squeezes into one
+    // corner of the stretched frame and the eyes miss screen-center.
+    if(paint){if(canvas.hidden)software.resize();else resizeBuffer();}
     flyHome(0);
     restart();
   });

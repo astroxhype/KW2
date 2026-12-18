@@ -3882,7 +3882,7 @@ function createShaderProgram(gl, vertex, fragment) {
           }
           // Copper stator coil behind the cap's window: wound turns with
           // dark rotor core, like the reference electromagnetic pods.
-          {
+          if (glassK>.001) {
             vec2 cw = vec2(across,along-.915);
             float cr = length(cw*vec2(1.,1.35));
             float window = (1.-smoothstep(.048,.056+pixel,cr))*glassK;
@@ -3916,7 +3916,7 @@ function createShaderProgram(gl, vertex, fragment) {
           }
           // Copper coolant plumbing: paired tubes snaking along the shell
           // toward the socket, raised above the casing with specular tubes.
-          {
+          if (glassK>.001) {
             float bend = .03*sin((along-.7)*9.4);
             for (int side2=0; side2<2; side2++) {
               float pc = (side2==0?-1.:1.)*(.072+bend);

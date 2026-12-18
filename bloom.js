@@ -139,6 +139,8 @@ function createShaderProgram(gl, vertex, fragment) {
   const jointVel = new Float32Array(8*2);
   const jointFlinch = new Float32Array(8);
   let rotationVelocityX = 0, rotationVelocityY = 0;
+  const neckMatrix = new Float32Array([1,0,0,0,1,0,0,0,1]);
+  const neckState = {pitch:0,yaw:0,vp:0,vy:0};
   const collarVelocity = new Float32Array(8);
   const actuators = new Float32Array(8*4);
   const travel = new Float32Array(8);
@@ -2593,6 +2595,20 @@ function createShaderProgram(gl, vertex, fragment) {
     rotationVelocityY += ((yaw-prevTiltY)*60-rotationVelocityY)*.3;
     prevTiltX = pitch;
     prevTiltY = yaw;
+    // Spine chain: the neck counter-rotates against torso angular velocity,
+    // lagging sharp motion then swinging through the settle. Small-angle
+    // rotation matrix composed yaw-then-pitch.
+    const targetP = clampFluid(-rotationVelocityX*.55,-.3);
+    const targetY = clampFluid(-rotationVelocityY*.55,-.3);
+    neckState.vp += ((targetP-neckState.pitch)*140-neckState.vp*9)/60;
+    neckState.vy += ((targetY-neckState.yaw)*140-neckState.vy*9)/60;
+    neckState.pitch += neckState.vp/60;
+    neckState.yaw += neckState.vy/60;
+    const ny = neckState.yaw, np = neckState.pitch;
+    const cy = Math.cos(ny), sy = Math.sin(ny), cp = Math.cos(np), sp = Math.sin(np);
+    neckMatrix[0] = cy; neckMatrix[1] = 0; neckMatrix[2] = -sy;
+    neckMatrix[3] = sy*sp; neckMatrix[4] = cp; neckMatrix[5] = cy*sp;
+    neckMatrix[6] = sy*cp; neckMatrix[7] = -sp; neckMatrix[8] = cy*cp;
   }
   let prevTiltX = 0, prevTiltY = 0;
 
@@ -2884,8 +2900,10 @@ function createShaderProgram(gl, vertex, fragment) {
     flat out float phase;
     flat out int material;
     flat out vec2 jointXY;
+    flat out float podExt;
     out vec2 pressure;
     uniform mat3 rotation;
+    uniform mat3 neckRot;
     uniform vec2 offset;
     uniform float projectionScale, cameraDepth;
     uniform float layer;
@@ -2912,6 +2930,7 @@ function createShaderProgram(gl, vertex, fragment) {
       vec3 bent = position;
       vec3 surface = normalize(normal);
       jointXY = vec2(0.);
+      podExt = 0.;
       // Skeletal joints: every pod rotates around its socket pivot — a planar
       // swing about the face normal plus a hinge toward/away from the viewer.
       // The coolant chamber inherits a fraction of the swing since it bridges
@@ -2922,6 +2941,7 @@ function createShaderProgram(gl, vertex, fragment) {
         vec2 tangent = vec2(-secDir.y,secDir.x);
         vec4 joint = joints[sector];
         jointXY = joint.xy;
+        podExt = actuators[sector].w;
         float share = material==2 ? .45 : 1.;
         float swing = joint.x*share, hinge2 = joint.y*share;
         vec2 pivot = secDir*.62;
@@ -2967,6 +2987,13 @@ function createShaderProgram(gl, vertex, fragment) {
       } else if (material==3) {
         bent.xy += piston.xy*collars[sector].x/max(.0001,piston.w*.17);
       }
+      // Spine chain: the head rides a neck joint pivoted low in the torso,
+      // so sharp torso motion makes the head lag, overshoot and settle.
+      if (layer > .5) {
+        vec3 neckPivot = vec3(0.,-.34,.02);
+        bent = neckPivot+neckRot*(bent-neckPivot);
+        surface = neckRot*surface;
+      }
       vec3 p = rotation*bent;
       n = rotation*normalize(surface);
       float w = 1.-p.z/cameraDepth;
@@ -3001,6 +3028,7 @@ function createShaderProgram(gl, vertex, fragment) {
     in vec4 lamp;
     flat in int material;
     flat in vec2 jointXY;
+    flat in float podExt;
     flat in float phase;
     in vec2 pressure;
     uniform mat3 rotation;
@@ -3752,9 +3780,16 @@ function createShaderProgram(gl, vertex, fragment) {
           if (local.z>.05 && open>.001) {
             float rod = abs(abs(lateral)-.084);
             float piston = (1.-smoothstep(.009,.015,rod))*open;
+            // The rods genuinely telescope with pod extension: the inner
+            // sleeve slides further out of the outer barrel as the joint
+            // extends, its seal ring tracking the true extension amount.
             float seal = bell(along-.723-.061*pressure.y,.008);
+            float inner = abs(abs(lateral)-.084);
+            float innerRod = (1.-smoothstep(.005,.009,inner))*open*smoothstep(.723+.061*pressure.y,.743+.061*pressure.y,along);
+            float seal2 = bell(along-.723-.061*pressure.y-.055*podExt,.006);
             vec3 chrome = steel*(.13+.65*bell(rod,.004)+.25*seal);
             base = mix(base,chrome,piston*.9);
+            base = mix(base,steel*(.3+.4*seal2),innerRod*.7*podExt);
             vec2 gear = vec2(lateral,along-.765);
             float r = length(gear);
             float theta = atan(gear.y,gear.x+.00001)-phase;
@@ -4256,6 +4291,7 @@ function createShaderProgram(gl, vertex, fragment) {
     }
     locations.palms = gl.getUniformLocation(program,'palms[0]');
     locations.joints = gl.getUniformLocation(program,'joints[0]');
+    locations.neckRot = gl.getUniformLocation(program,'neckRot');
     locations.expressionLED = gl.getUniformLocation(program,'expressionLED');
     locations.sleepShade=gl.getUniformLocation(program,'sleepShade');
     for(const key of ['openingID','edgeA','edgeB'])locations[key]=gl.getUniformLocation(program,key);
@@ -4579,6 +4615,7 @@ function createShaderProgram(gl, vertex, fragment) {
       gl.uniform2fv(u.offset,faceState.offset);
       gl.uniform2fv(u.collars,collars);
       gl.uniform4fv(u.joints,joints);
+      gl.uniformMatrix3fv(u.neckRot,false,neckMatrix);
       gl.uniform4fv(u.actuators,actuators);
       gl.uniform4fv(u.weatherFx,weatherNow);
       gl.uniform1i(u.liquid,liquid);

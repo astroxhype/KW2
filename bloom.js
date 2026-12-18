@@ -3657,6 +3657,19 @@ function createShaderProgram(gl, vertex, fragment) {
             float edgeLight = bell(blade-gap-.003,max(.002,pixel));
             base = mix(base,vec3(.006,.009,.014)+led*.19*vent,cut*bay);
             base += steel*edgeLight*bay*(.11+.33*vent);
+            // Turbine fan internals spinning deep inside the vent bay,
+            // visible through the louver gaps: hub, blades and rim shadow.
+            vec2 fanUV = vec2(across,along-.795);
+            float fr = length(fanUV);
+            float fanAng = atan(fanUV.y,fanUV.x+.00001)-phase*2.6;
+            float blades = .5+.5*sin(fanAng*7.);
+            blades = smoothstep(.18,.72,blades);
+            float fanMask = (1.-smoothstep(.044,.052,fr))*cut*bay;
+            float hub = 1.-smoothstep(.011,.02,fr);
+            float rim = bell(fr-.05,.006);
+            vec3 fanColor = steel*(.045+.13*blades)+vec3(.3,.34,.4)*hub*.4+steel*rim*.3;
+            base = mix(base,fanColor,fanMask*.92);
+            base += steel*blades*fanMask*.05;
           }
         } else if (material==2) {
           int chamber=int(floor(atan(local.y,local.x+.000001)*1.273239545+8.5))%8;

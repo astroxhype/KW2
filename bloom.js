@@ -649,7 +649,9 @@ function createShaderProgram(gl, vertex, fragment) {
     canvas.style.transform='';
     if(softwareCanvas)softwareCanvas.style.transform='';
     if(paint){
-      if(canvas.hidden)software.resize();else resizeBuffer();
+      // Defer the post-intro resolution upgrade: reallocation hitches land
+      // after all motion has stopped, where a skipped frame is invisible.
+      setTimeout(()=>{if(canvas.hidden)software.resize();else resizeBuffer();},380);
       restart();
     }
   }
@@ -5874,7 +5876,11 @@ function createShaderProgram(gl, vertex, fragment) {
     if (!side) return;
     // Prefer reducing glow resolution before lowering mesh resolution.
     // Retina beyond 2x costs quadruple fill-rate for detail the eye can't resolve at this size.
-    const maxDpr = [2,1.75,1.5,1.25][pacing.tier]||1.5;
+    // During the intro the canvas is upscale-displayed by the flight transform
+    // anyway — cap density at 1.5x. Halves the fill-rate of the heaviest
+    // frames of the whole experience with no visible softness in motion.
+    const staging = hero || document.documentElement.classList.contains('opening');
+    const maxDpr = staging ? 1.5 : [2,1.75,1.5,1.25][pacing.tier]||1.5;
     const density = Math.min(2304/side,Math.max(1.25,Math.min(devicePixelRatio,maxDpr)));
     const size = Math.round(side*density);
     const bounds = getComputedStyle(canvas);
